@@ -391,20 +391,22 @@ window.AssetGenerator = (function () {
   }
 
   /* Apply from Library: every picture the project already has, grouped, to pick one as a reference. */
-  let picker = null;
-  function closeLibrary() { if (picker) picker.remove(); picker = null; }
+  let picker = null, floating = null;
+  function closeLibrary() { if (picker) picker.remove(); picker = null; if (floating) floating.remove(); floating = null; }
   document.addEventListener('keydown', ev => { if (picker && ev.key === 'Escape') closeLibrary(); });
-  async function library(choose, already) {
+  async function library(choose, already, from) {
     closeLibrary();
+    const src = from || host;                             // `from` lets another tab use the same picker: { pid, view(name) -> url }
     picker = el(`<div class="ag-modal" role="dialog" aria-modal="true" aria-label="Apply from Library"><div class="ag-modalbox">
       <div class="ag-modalhead"><h2>Apply from Library</h2><input class="ag-find" type="search" placeholder="Filter by name" aria-label="Filter by name"><span class="ag-grow"></span><button class="small ghost ag-close" type="button" title="Close">✕</button></div>
-      <p class="hint">Pictures this project already has. Click one to use it as the reference. Nothing is copied or changed.</p><div class="ag-libbody"><p class="hint">Loading…</p></div></div></div>`);
+      <p class="hint">Pictures this project already has. Click one to ${from ? 'add it' : 'use it as the reference'}. Nothing is copied or changed.</p><div class="ag-libbody"><p class="hint">Loading…</p></div></div></div>`);
     picker.onpointerdown = ev => { if (ev.target === picker) closeLibrary(); };
     picker.querySelector('.ag-close').onclick = closeLibrary;
-    root.querySelector('.ag').append(picker);
+    const home = !from && root && root.isConnected ? root.querySelector('.ag') : null;
+    if (home) home.append(picker); else { floating = el('<div class="ag ag-floating"></div>'); floating.append(picker); document.body.append(floating); }
     const body = picker.querySelector('.ag-libbody'), find = picker.querySelector('.ag-find');
     let all = [];
-    try { all = (await call('GET', '/library?project=' + encodeURIComponent(host.pid))).pictures; } catch (e) { body.innerHTML = '<p class="hint">' + esc(e.message) + '</p>'; return; }
+    try { all = (await call('GET', '/library?project=' + encodeURIComponent(src.pid))).pictures; } catch (e) { body.innerHTML = '<p class="hint">' + esc(e.message) + '</p>'; return; }
     if (!picker) return;
     const show = () => {
       const want = find.value.trim().toLowerCase(), list = all.filter(p => !want || p.label.toLowerCase().includes(want) || p.group.toLowerCase().includes(want));
@@ -414,8 +416,8 @@ window.AssetGenerator = (function () {
       [...new Set(list.map(p => p.group))].forEach(group => {
         const grid = el('<div class="ag-libgrid"></div>');
         list.filter(p => p.group === group).forEach(p => {
-          const used = already.includes(p.image), b = el(`<button class="ag-libitem${used ? ' ag-libused' : ''}" type="button" title="${esc(p.label)}"${used ? ' disabled' : ''}><img loading="lazy" alt="" src="${esc(host.view(p.image))}"><span>${esc(p.label)}</span>${used ? '<i>already a reference here</i>' : ''}</button>`);
-          b.onclick = () => { closeLibrary(); choose(p.image); };
+          const used = already.includes(p.image), b = el(`<button class="ag-libitem${used ? ' ag-libused' : ''}" type="button" title="${esc(p.label)}"${used ? ' disabled' : ''}><img loading="lazy" alt="" src="${esc(src.view(p.image))}"><span>${esc(p.label)}</span>${used ? `<i>already ${from ? 'added' : 'a reference'} here</i>` : ''}</button>`);
+          b.onclick = () => { closeLibrary(); choose(p.image, p.label); };
           grid.append(b);
         });
         body.append(el(`<h3>${esc(group)} <span class="hint">${list.filter(p => p.group === group).length}</span></h3>`), grid);
@@ -464,6 +466,8 @@ window.AssetGenerator = (function () {
   function status() { root.querySelectorAll('.ag-box').forEach(card => paint(card, card.dataset.box)); }
 
   return {
+    /* The "Apply from Library" picker, for other tabs: from = { pid, view(name) -> url }, choose(image, label), already = images to grey out. */
+    pickFromLibrary(from, choose, already) { return library(choose, already || [], from); },
     show(element, given) {
       const changed = !host || host.pid !== given.pid;
       root = element; host = given; showing = true;

@@ -174,6 +174,7 @@
   .step h2::before { content:counter(step) ". "; }
   #v-assist { counter-reset:step; }
   .lyric { display:flex; gap:8px; align-items:center; margin-bottom:4px; }
+  .addsrc { position:relative; display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; } .addsrc .addmenu { display:inline-flex; gap:6px; } .addsrc .addmenu[hidden] { display:none; }
   .lyric span { width:96px; flex:none; font-variant-numeric:tabular-nums; }
   .lyric .lyricPlay { flex:none; min-width:76px; padding:4px 8px; font-size:12px; } .lyric .lyricPlay[aria-pressed="true"] { border-color:var(--swift-ring-strong); color:var(--swift-text-strong); }
   .lyric input { flex:1; }
@@ -956,6 +957,25 @@ function beginOf(i) {
 const stem = name => name.replace(/\.[^.]+$/, '');
 const viewCount = () => P.actors.reduce((n, a) => n + a.views.length, 0);
 
+/* An "Add view" or "Add picture" button that first asks where the picture comes from: this computer, or one the
+ * project already has (the same "Apply from Library" picker as the Asset Generator). `views` is the list it adds to. */
+function addSource(holder, views, done) {
+  const label = holder.dataset.label || 'Add picture';
+  holder.innerHTML = `<button type="button" class="small addbtn" aria-haspopup="true" aria-expanded="false">${esc(label)}</button><input type="file" accept="image/*" multiple hidden>` +
+    `<span class="addmenu" hidden><button type="button" class="small addup">Upload</button><button type="button" class="small addlib">Apply from Library</button></span>`;
+  const btn = holder.querySelector('.addbtn'), menu = holder.querySelector('.addmenu'), pick = holder.querySelector('input');
+  const shut = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = () => { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) holder.querySelector('.addup').focus(); };
+  holder.onkeydown = ev => { if (ev.key === 'Escape' && !menu.hidden) { shut(); btn.focus(); } };
+  holder.querySelector('.addup').onclick = () => { shut(); pick.click(); };
+  holder.querySelector('.addlib').onclick = () => { shut();
+    if (!window.AssetGenerator || !AssetGenerator.pickFromLibrary) { toast('The library could not be opened. Reload the page.'); return; }
+    AssetGenerator.pickFromLibrary({ pid: PID, view }, (image, name) => { views.push({ id: uid(), image, label: (name || 'From the library').slice(0, 80) }); done(); toast('Added from the library. The picture is shared, not copied.'); }, views.map(v => v.image)); };
+  pick.onchange = async ev => {
+    for (const f of ev.target.files) { try { views.push({ id: uid(), image: await upload(f), label: stem(f.name).replace(/[_-]+/g, ' ') }); } catch (err) { toast(err.message); } }
+    done();
+  };
+}
 /* Uploading several images as a new actor makes ONE actor with those images as its views. */
 async function addStills(files, kind) {
   const done = [];
@@ -1000,7 +1020,7 @@ function actorPanel(a) {
   const d = document.createElement('div'); d.className = 'actor';
   d.innerHTML = `<div class="head"><div><label>Actor name</label><input class="aname" value="${esc(a.name)}"></div>` +
     `<div><label>Description (who they are and how they look; used when shots are generated)</label><textarea class="adesc" placeholder="e.g. A starship pilot in her thirties with wavy red hair and a maroon flight uniform">${esc(a.description || '')}</textarea></div>` +
-    `<div style="padding-top:18px"><label class="btn small">Add view<input type="file" accept="image/*" multiple hidden></label> <button class="ghost small delactor" title="Delete this actor">Delete</button></div></div>` +
+    `<div style="padding-top:18px"><span class="addsrc" data-label="Add view"></span> <button class="ghost small delactor" title="Delete this actor">Delete</button></div></div>` +
     `<div class="row" style="margin-bottom:10px"><button class="small describe" ${a.views.length ? '' : 'disabled'} title="SWIFT Director looks at this actor's views and writes the description">Describe from images</button>` +
     `<button class="small generate" title="Makes a close-up, a waist-up and a full-body still with FLUX.2, copying the actor from their first pictures">Generate views</button>` +
     `<button class="small genrefs" ${refsOf(a).size ? '' : 'disabled'} title="Makes the same three views from the description, copying the actor only from the pictures you ticked as Reference">Generate from description and references${refsOf(a).size ? ' (' + refsOf(a).size + ')' : ''}</button>` +
@@ -1031,10 +1051,7 @@ function actorPanel(a) {
   d.querySelector('.aextra').value = extraNote[a.id] || ''; d.querySelector('.aextra').oninput = ev => { extraNote[a.id] = ev.target.value; };
   d.querySelector('.aname').oninput = ev => { a.name = ev.target.value; dirty(); };
   d.querySelector('.adesc').oninput = ev => { a.description = ev.target.value; dirty(); }; fitText(d.querySelector('.adesc'));
-  d.querySelector('input[type=file]').onchange = async ev => {
-    for (const f of ev.target.files) { try { a.views.push({ id: uid(), image: await upload(f), label: stem(f.name).replace(/[_-]+/g, ' ') }); } catch (err) { toast(err.message); } }
-    dirty(); renderAssets();
-  };
+  addSource(d.querySelector('.addsrc'), a.views, () => { dirty(); renderAssets(); });
   d.querySelector('.delactor').onclick = () => { if (confirm(`Delete the actor "${a.name}" and their ${a.views.length} view${a.views.length === 1 ? '' : 's'}? Segments that already use a view keep it.`)) { P.actors = P.actors.filter(x => x !== a); dirty(); renderAssets(); } };
   const views = d.querySelector('.views');
   if (!a.views.length) views.innerHTML = '<span class="hint">No views yet. Add a still of this actor.</span>';
@@ -1070,7 +1087,7 @@ function thingPanel(t, loreId, list) {
   d.innerHTML = `<div class="head"><div><label>${w.name}</label><input class="aname" value="${esc(t.name || '')}">` +
     `<label style="margin-top:6px">Context (what it is and whose; the language model sees this line)</label><input class="acontext" style="width:100%" value="${esc(t.context || '')}" placeholder="${esc(w.context)}"></div>` +
     `<div><label>Description (how it looks; used when its pictures are generated)</label><textarea class="adesc" style="height:86px" placeholder="${esc(w.hint)}">${esc(t.description || '')}</textarea></div>` +
-    `<div style="padding-top:18px">${loreId ? `<select class="akind" title="A world asset is a thing or place in the world; a world prop is an item someone uses"><option value="world">World asset</option><option value="prop">World prop</option></select> ` : ''}<label class="btn small">Add picture<input type="file" accept="image/*" multiple hidden></label> <button class="ghost small delactor">Delete</button></div></div>` +
+    `<div style="padding-top:18px">${loreId ? `<select class="akind" title="A world asset is a thing or place in the world; a world prop is an item someone uses"><option value="world">World asset</option><option value="prop">World prop</option></select> ` : ''}<span class="addsrc" data-label="Add picture"></span> <button class="ghost small delactor">Delete</button></div></div>` +
     `<div class="row" style="margin-bottom:10px"><button class="small generate" title="Makes three pictures of it with FLUX.2, copying it from its ticked Reference pictures, or its first pictures if none are ticked">Generate pictures</button>` +
     `<input class="aextra" style="flex:1;min-width:220px" placeholder="Addition for this generation (optional), e.g. landing gear down, at night"><span class="hint astatus"></span></div>` +
     `<div class="cards views"></div>`;
@@ -1080,10 +1097,7 @@ function thingPanel(t, loreId, list) {
   d.querySelector('.acontext').oninput = ev => { t.context = ev.target.value; changed(); };
   d.querySelector('.adesc').oninput = ev => { t.description = ev.target.value; changed(); }; fitText(d.querySelector('.adesc'));
   d.querySelector('.aextra').value = extraNote[t.id] || ''; d.querySelector('.aextra').oninput = ev => { extraNote[t.id] = ev.target.value; };
-  d.querySelector('input[type=file]').onchange = async ev => {
-    for (const f of ev.target.files) { try { t.views.push({ id: uid(), image: await upload(f), label: stem(f.name).replace(/[_-]+/g, ' ') }); } catch (err) { toast(err.message); } }
-    changed(); renderThings();
-  };
+  addSource(d.querySelector('.addsrc'), t.views, () => { changed(); renderThings(); });
   d.querySelector('.delactor').onclick = () => { if (confirm(`Delete the ${w.word} "${t.name || 'unnamed'}" and its ${t.views.length} picture${t.views.length === 1 ? '' : 's'}? Frames that already use a picture keep it.`)) { list.splice(list.indexOf(t), 1); changed(); renderThings(); } };
   d.querySelector('.generate').onclick = ev => busy(ev.target, status, 'Sending to the server…', async () => {
     if (!(t.description || '').trim() && !t.views.length && !(extraNote[t.id] || '').trim()) throw new Error('Write a description first, or add a picture of it.');
@@ -2056,7 +2070,7 @@ async function boot() {
 <script src="/static/generator/reference-assembly.js?v=1"></script>
 <script src="/static/generator/reference-generation.js?v=5"></script>
 <script src="/static/studio3d/studio3d.js?v=3"></script>
-<script src="/static/generator/asset-generator.js?v=17"></script>
+<script src="/static/generator/asset-generator.js?v=18"></script>
 <script src="/static/identity/vendor/imagetracer_v1.2.6.js"></script>
 <script src="/static/identity/teams-icons.js?v=9"></script>
 <script src="/static/identity/download.js?v=10"></script>
