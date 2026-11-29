@@ -425,5 +425,41 @@ class Files(unittest.TestCase):
                 app.COMFY_INPUT_DIR = was
 
 
+
+NOW = 1_800_000_000.0
+
+
+class ClearedJobs(unittest.TestCase):
+    """The page clears finished jobs. A view must still land in its slot afterwards (reported 29 Nov 2026: Advanced
+    pictures reached the Library but not the slots they were made for)."""
+
+    def test_a_view_whose_job_was_cleared_still_goes_to_its_slot(self):
+        p, ref = advanced()
+        p["generated"].append({"id": "g1", "image": "ref_rpaaaaaa01_left_g1.png", "kind": "ref", "slot": "rpaaaaaa01", "created": NOW, "seed": 7, "label": "Reference view · Misty · Pirate hat · Left",
+                               "ref": {"row": "rowaaaa002", "direction": "left", "component": "Headwear", "type": "humanoid", "ref_prompt": "the hat from the left", "width": 512, "height": 512}})
+        state, _ = reference.sync(p, NOW)
+        a = state["artifacts"][0]
+        self.assertEqual((a["role"], a["row"], a["direction"], a["component"], a["prompt"], a["state"]), ("view", "rowaaaa002", "left", "Headwear", "the hat from the left", "pending"))
+        row = reference.find_row(state["projects"][0], "rowaaaa002")
+        self.assertEqual(reference.chosen(state, row, "left")["id"], "g1")
+
+    def test_views_already_filed_as_sheets_are_put_back_when_their_row_is_certain(self):
+        p, ref = advanced()
+        for gid, d, label in (("g1", "front", "Complete character"), ("g2", "rear", "Pirate hat")):
+            p["generated"].append({"id": gid, "image": f"ref_rpaaaaaa01_{d}_{gid}.png", "kind": "ref", "slot": "rpaaaaaa01", "created": NOW, "seed": 7, "label": f"Reference view · Misty · {label} · {d.capitalize()}"})
+        p["generated"].append({"id": "g3", "image": "ref_rpaaaaaa01_g3.png", "kind": "ref", "slot": "rpaaaaaa01", "created": NOW, "seed": 7, "label": "Reference sheet · Misty"})
+        p["reference"]["artifacts"] = [{"id": g, "project": "rpaaaaaa01", "role": "sheet", "image": i, "state": "pending", "created": NOW, "expires": NOW + reference.RETENTION, "origin": "generated", "requires": [], "prompt": "", "sources": []}
+                                       for g, i in (("g1", "ref_rpaaaaaa01_front_g1.png"), ("g2", "ref_rpaaaaaa01_rear_g2.png"), ("g3", "ref_rpaaaaaa01_g3.png"))]
+        state, _ = reference.sync(p, NOW)
+        got = {a["id"]: (a["role"], a.get("row"), a.get("direction")) for a in state["artifacts"]}
+        self.assertEqual(got, {"g1": ("view", "rowaaaa001", "front"), "g2": ("view", "rowaaaa002", "rear"), "g3": ("sheet", None, None)})
+
+    def test_a_view_is_left_alone_when_two_rows_could_have_made_it(self):
+        p = project(mode="advanced", rows=[{"id": "rowaaaa001", "label": "Hat", "role": "Headwear"}, {"id": "rowaaaa002", "label": "Hat", "role": "Headwear"}])
+        p["generated"].append({"id": "g1", "image": "ref_rpaaaaaa01_top_g1.png", "kind": "ref", "slot": "rpaaaaaa01", "created": NOW, "seed": 7, "label": "Reference view · Misty · Hat · Top"})
+        state, _ = reference.sync(p, NOW)
+        self.assertEqual((state["artifacts"][0]["role"], state["artifacts"][0].get("row")), ("sheet", None))
+
+
 if __name__ == "__main__":
     unittest.main()

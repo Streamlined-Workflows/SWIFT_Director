@@ -570,6 +570,7 @@ function mergeJobs(fresh) {
   const taken = [];
   for (const j of jobs) {
     if (j.status !== 'done' || !j.image) continue;
+    if (j.kind === 'ref') continue;                          /* Reference Generation files its own pictures; clearing its jobs here lost which view they were for */
     if (j.kind === 'shot') {
       const seg = P.segments.find(x => x.id === j.segment_id);
       if (seg) seg[j.slot] = j.image;

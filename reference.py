@@ -39,6 +39,7 @@ is approved. Denying or expiring removes its record, its prompt and settings, an
 Selecting, downloading or extracting from a pending picture neither approves it nor moves its expiry.
 """
 import json
+import os
 import re
 import time
 
@@ -647,6 +648,32 @@ def handed_over(state):
     return out
 
 
+JOB_FIELDS = ("row", "direction", "component", "type", "subtype", "ref_prompt", "ref_sources", "width", "height", "provider")
+
+
+def _made_for(project, state, g, job):
+    """What a finished reference picture was made for. The job says so while it is still listed; after the page has
+    cleared it, the copy kept on the picture does. For pictures from before that copy existed, an Advanced view can be
+    recognised by its name (ref_<project>_<direction>_<id>.png) and its label, and is matched to a row only when exactly
+    one row fits."""
+    j = job or g.get("ref") or {}
+    if j.get("row") or job or g.get("ref"):
+        return j
+    m = re.match(rf"ref_{re.escape(str(g.get('slot')))}_({'|'.join(DIRECTIONS)})_", os.path.basename(str(g.get("image") or "")))
+    label = str(g.get("label") or "")
+    if not m or not label.startswith("Reference view"):
+        return j
+    p = next((p for p in state["projects"] if p["id"] == g.get("slot")), None)
+    parts = [x.strip() for x in label.split("·")]
+    named = parts[2] if len(parts) >= 4 else ""
+    rows = [r for r in (p["rows"] if p else []) if named in (r["label"], r["role"]) or (named == "row" and not (r["label"] or r["role"]))]
+    rows = rows if len(rows) == 1 else (p["rows"] if p and len(p["rows"]) == 1 else [])
+    if len(rows) != 1:
+        return j
+    r = rows[0]
+    return {"row": r["id"], "direction": m.group(1), "component": r["role"], "type": r["type"] or p["type"], "subtype": r["subtype"] if r["type"] else p["subtype"]}
+
+
 def sync(project, now=None):
     """Bring the artifact list in step with the pictures: record newly finished sheets as pending, and delete the ones
     whose ten days have run out. -> (state, the picture names whose records were deleted). Changes `project` in place."""
@@ -657,7 +684,7 @@ def sync(project, now=None):
     for g in project.get("generated", []):
         if g.get("kind") != "ref" or g["id"] in known or not g.get("image") or g.get("slot") not in {p["id"] for p in state["projects"]}:
             continue
-        j = jobs.get(g["id"], {})
+        j = _made_for(project, state, g, jobs.get(g["id"]))
         made = g.get("created") or now
         art = {"id": g["id"], "project": g["slot"], "role": "sheet", "image": g["image"], "state": "pending",
                "created": made, "expires": made + RETENTION, "width": j.get("width"), "height": j.get("height"), "upscaled": False, "origin": "generated",
@@ -666,6 +693,13 @@ def sync(project, now=None):
         if j.get("row"):                                         # one view of an Advanced row
             art.update(role="view", row=j["row"], direction=j.get("direction", ""), component=j.get("component", ""), type=j.get("type", ""), subtype=j.get("subtype", ""))
         state["artifacts"].append(art)
+    made = {g["id"]: g for g in project.get("generated", []) if g.get("kind") == "ref"}
+    for a in state["artifacts"]:                                 # views that were filed as sheets because their job had been cleared
+        g = made.get(a["id"])
+        if a["role"] == "sheet" and a.get("origin") == "generated" and g and str(g.get("label") or "").startswith("Reference view"):
+            j = _made_for(project, state, g, jobs.get(a["id"]))
+            if j.get("row"):
+                a.update(role="view", row=j["row"], direction=j.get("direction", ""), component=j.get("component", ""), type=j.get("type", ""), subtype=j.get("subtype", ""))
     project["reference"] = state
     expired = [a["id"] for a in state["artifacts"] if a["state"] == "pending" and a["expires"] <= now and not in_use(project, a)]
     return state, delete(project, expired)

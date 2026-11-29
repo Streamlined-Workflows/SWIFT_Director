@@ -331,6 +331,9 @@ def refresh_statuses(pid):
                         "id": res["id"], "image": res["image"], "kind": res.get("kind"), "created": res["finished"], "seed": res.get("seed"),
                         "actor_id": res.get("actor_id"), "segment_id": res.get("segment_id"), "source": res.get("source"), "fix": res.get("fix"),
                         "slot": res.get("slot") if res.get("kind") in ("gen", "ref") else None,
+                        # What a Reference Generation picture was made for goes with the picture, so it is still known after the
+                        # page has cleared the finished job.
+                        **({"ref": {k: res.get(k) for k in reference.JOB_FIELDS if res.get(k) is not None}} if res.get("kind") == "ref" else {}),
                         "label": f"{actor.get('name') or 'Actor'} · {res.get('label')}" if actor
                                  else f"{res['owner']} · {res.get('label')}" if res.get("owner") else res.get("label") or "Picture"})
                 except (OSError, ValueError, KeyError) as e:
