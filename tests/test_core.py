@@ -285,5 +285,16 @@ class LauncherManifest(unittest.TestCase):
         self.assertTrue(all(isinstance(s["port"], int) and s["name"] and s["summary"] and s["path"].startswith("/") for s in m["services"]))
         self.assertEqual({by[k]["reach"] for k in ("assist", "speech", "convert", "ollama")}, {"server"})
 
+
+
+class StoryItems(unittest.TestCase):
+    """Assisted Storyboard: assets and props left out of a story are not offered to the planner or the frames."""
+
+    def test_left_out_names_are_dropped_whatever_their_case(self):
+        project = {"things": [{"id": "t1", "kind": "scene", "name": "Echo 2 fighter", "views": []}, {"id": "t2", "kind": "prop", "name": "Mining beam", "views": []}], "lore": [], "assist": {"left_out": ["mining BEAM"]}}
+        self.assertEqual([t["name"] for t in app.story_items(project)], ["Echo 2 fighter"])
+        self.assertEqual([t["name"] for t in app.stage_items(project)], ["Echo 2 fighter", "Mining beam"])
+        self.assertEqual(len(app.story_items(dict(project, assist={}))), 2)
+
 if __name__ == "__main__":
     unittest.main()

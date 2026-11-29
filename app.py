@@ -1350,6 +1350,21 @@ def assist_cast_save(pid, cast):
         return update_assist(pid, cast=clean)
 
 
+def story_items(project):
+    """The assets and props offered to this story: everything on the stage except what the person left out in the
+    Assisted Storyboard's "Assets and props" box."""
+    out = {str(n).lower() for n in (project.get("assist") or {}).get("left_out") or []}
+    return [t for t in stage_items(project) if t["name"].lower() not in out]
+
+
+def assist_stage_save(pid, left_out):
+    """Remember which assets and props are left out of this story. Names that no longer exist are dropped."""
+    with LOCK:
+        names = {t["name"].lower(): t["name"] for t in stage_items(load_project(pid))}
+        keep = [names[str(n).lower()] for n in left_out or [] if isinstance(n, str) and str(n).lower() in names]
+        return update_assist(pid, left_out=list(dict.fromkeys(keep)))
+
+
 def assist_recommend_cast(pid):
     project = load_project(pid)
     data = assist_data(project)
@@ -1367,7 +1382,7 @@ def assist_shots(pid):
         raise ValueError("Put segments on the storyboard first (step 2).")
     story = approved_story(project)
     shots = assist.write_shots(story, data["analysis"], data.get("lines", []), project["segments"], cast_members(project),
-                               lore=lore.for_model(project.get("lore"))[0], things=stage_items(project),
+                               lore=lore.for_model(project.get("lore"))[0], things=story_items(project),
                                guidance=config.shot_guidance(project.get("config")))
     for seg, end in zip(project["segments"], shots["ends"]):
         end["segment_id"] = seg["id"]
@@ -1393,7 +1408,7 @@ def assist_shots_save(pid, shots):
         if not current or not isinstance(shots, dict):
             raise ValueError("Write the shots first.")
         cast_names = [c["name"] for c in cast_members(project)]
-        item_names = [t["name"] for t in stage_items(project)]
+        item_names = [t["name"] for t in story_items(project)]
 
         def in_frame(frame, edit):
             """Which actors and assets a picture uses is the person's to set: the ticked names are kept, in the cast's and
@@ -1442,7 +1457,7 @@ def assist_shot_lengths(pid):
     shots = (project.get("assist") or {}).get("shots") or {}
     style = (approved_story(project) or {}).get("style", "") if (project.get("assist") or {}).get("story") else ""
     cast = {c["name"]: c for c in cast_members(project)}
-    items = {t["name"]: t for t in stage_items(project)}
+    items = {t["name"]: t for t in story_items(project)}
 
     def added(shot):
         people, _, shown, told = shot_references(shot or {}, cast, items)
@@ -1465,7 +1480,7 @@ def assist_shot_images(pid, targets):
         if not shots:
             raise ValueError("Write the shots first.")
         cast = {c["name"]: c for c in cast_members(project)}
-        items = {t["name"]: t for t in stage_items(project)}
+        items = {t["name"]: t for t in story_items(project)}
         segments = {s["id"]: s for s in project["segments"]}
         if not project["segments"]:
             raise ValueError("There are no segments on the storyboard.")
@@ -1913,6 +1928,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(lore_tag(payload.get("id") or "", pid, payload.get("on") is True))
             if path == "/api/assist/approve_story":
                 return self.send_json(assist_approve_story(pid, bool(payload.get("fill_prompts", True))))
+            if path == "/api/assist/stage":
+                return self.send_json(assist_stage_save(pid, payload.get("left_out")))
             if path == "/api/assist/cast":
                 return self.send_json(assist_cast_save(pid, payload.get("cast")))
             if path == "/api/assist/recommend_cast":

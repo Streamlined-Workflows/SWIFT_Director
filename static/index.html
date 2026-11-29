@@ -160,6 +160,10 @@
   .castrow { display:grid; grid-template-columns:22px 54px 150px 1fr; gap:10px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
   .castrow img, .castrow .noimg { width:54px; height:54px; object-fit:cover; border-radius:6px; background:var(--bg); border:1px solid var(--line); }
   .castrow input[type=text] { width:100%; }
+  .stagerow { display:grid; grid-template-columns:22px 54px minmax(140px, 200px) 1fr auto; gap:10px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
+  .stagerow img, .stagerow .noimg { width:54px; height:54px; object-fit:cover; border-radius:6px; background:var(--bg); border:1px solid var(--line); }
+  .stagerow input[type=text] { width:100%; }
+  @media (max-width:760px) { .stagerow { grid-template-columns:22px 54px 1fr; } .stagerow > :nth-child(n+4) { grid-column:2 / -1; } }
   .idea { background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; }
   .keyframe { display:grid; grid-template-columns:150px 1fr 200px; gap:12px; padding:10px 0; border-top:1px solid var(--line); align-items:start; }
   button.locked { border-color:var(--ok); color:var(--ok); }
@@ -368,6 +372,12 @@
     <section class="step">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Cast</h2><span class="spacer"></span><span id="castStatus" class="hint"></span><button id="castRecBtn">Recommend characters</button></div>
       <div id="castOut" class="hint">Choose which of your actors appear in this story, or ask for recommended characters.</div>
+    </section>
+    <section class="step">
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Assets and props</h2><span class="spacer"></span>
+        <button id="stageNewAsset" class="small" title="A ship, vehicle, building or place that appears in this storyboard">New scene asset</button>
+        <button id="stageNewProp" class="small" title="An item someone uses: a weapon, a console, a microphone">New prop</button></div>
+      <div id="stageOut" class="hint">Ships, places and items that can appear in the frames.</div>
     </section>
     <section class="step">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Shots</h2><span class="spacer"></span><span id="shotsStatus" class="hint"></span><button id="shotsBtn" class="primary">Write the shots</button><button id="shotsGenBtn" style="display:none">Generate all images</button></div>
@@ -1536,11 +1546,40 @@ async function renderAssist() {
     });
     if (!approved) $('storyOk').onclick = async () => { try { await save(); await post('/api/assist/approve_story', { project: PID, fill_prompts: true }); await openProject(PID); show('assist'); toast('Story approved. Prompts are filled in on the storyboard.'); } catch (e) { toast(e.message); } };
   } else { $('storyBtn').textContent = 'Write story concept'; $('storyOut').className = 'hint'; $('storyOut').textContent = 'Uses the lyrics, the energy of each section and the segments on your storyboard.'; }
-  renderCast(); renderShots();
+  renderCast(); renderStage(); renderShots();
 }
 
 /* ----- step 4: cast ----- */
 let castTimer = null;
+/* Assets and props for this story: the same ships, places and items the Assets tab holds (and the worlds tagged to
+   this storyboard), shown here so they can be added, given a picture and left in or out without leaving the tab. */
+let stageTimer = null;
+function saveStage() { clearTimeout(stageTimer); stageTimer = setTimeout(() => post('/api/assist/stage', { project: PID, left_out: A().left_out || [] }).catch(e => toast(e.message)), 500); }
+function renderStage(focusId) {
+  const out = $('stageOut'), all = allThings(); P.assist ||= {}; P.assist.left_out ||= [];
+  const left = P.assist.left_out, isOut = t => left.some(n => n.toLowerCase() === (t.name || '').trim().toLowerCase());
+  out.className = ''; out.textContent = '';
+  out.append(node('div', 'hint', all.length ? 'Tick what appears in this story. Ticked ones are offered to the frame planner and can be ticked on each frame under “In this picture”. Their pictures are used as references; one image takes four reference pictures at most, actors first.'
+    : 'Nothing here yet. Add a ship, a place or a prop with the buttons above, or tag a world to this storyboard in Lore to bring in its assets.'));
+  all.forEach(({ t, loreId }) => {
+    const row = node('div', 'stagerow'), w = THING[t.kind] || THING.scene, changed = () => loreId ? worldChanged(loreId) : dirty();
+    const tick = node('input'); tick.type = 'checkbox'; tick.checked = !!(t.name || '').trim() && !isOut(t); tick.disabled = !(t.name || '').trim(); tick.title = 'Appears in this story';
+    const pic = t.views && t.views[0] ? node('img') : node('div', 'noimg'); if (t.views && t.views[0]) pic.src = view(t.views[0].image);
+    const nameBox = node('div'), name = node('input'); name.type = 'text'; name.value = t.name || ''; name.placeholder = 'Name, e.g. Echo 2 fighter'; name.dataset.thing = t.id; name.setAttribute('aria-label', 'Name of this ' + w.word);
+    const world = loreId ? (LORE.entries.find(e => e.id === loreId) || {}).title : '';
+    nameBox.append(name, node('div', (t.views || []).length ? 'hint' : 'warn', `${w.word[0].toUpperCase() + w.word.slice(1)}${world ? ' · ' + world : ''} · ${(t.views || []).length ? (t.views.length + ' picture' + (t.views.length === 1 ? '' : 's')) : 'no pictures yet'}`));
+    const ctx = node('input'); ctx.type = 'text'; ctx.value = t.context || ''; ctx.placeholder = 'What it is and whose, e.g. the mercenaries’ escort fighter'; ctx.setAttribute('aria-label', 'Context');
+    tick.onchange = () => { const key = t.name.trim().toLowerCase(), at = left.findIndex(n => n.toLowerCase() === key); if (!tick.checked && at < 0) left.push(t.name.trim()); if (tick.checked && at >= 0) left.splice(at, 1); saveStage(); renderShots(); };
+    name.onchange = () => { const was = (t.name || '').trim().toLowerCase(), at = left.findIndex(n => n.toLowerCase() === was); t.name = name.value; if (at >= 0) { left.splice(at, 1); if (t.name.trim()) left.push(t.name.trim()); saveStage(); } changed(); renderStage(); renderShots(); if (!loreId) renderThings(); };
+    ctx.oninput = () => { t.context = ctx.value; changed(); };
+    const add = node('span', 'addsrc'); add.dataset.label = 'Add picture'; t.views ||= [];
+    addSource(add, t.views, () => { changed(); renderStage(); renderShots(); if (!loreId) renderThings(); });
+    row.append(tick, pic, nameBox, ctx, add); out.append(row);
+  });
+  if (all.length) out.append(node('div', 'hint', 'Descriptions, extra pictures and Generate pictures are in the Assets tab. World assets are edited in Lore.'));
+  if (focusId) { const f = out.querySelector(`input[data-thing="${focusId}"]`); if (f) f.focus(); }
+}
+function newStageThing(kind) { const t = { id: uid(), kind, name: '', context: '', description: '', views: [] }; (P.things = P.things || []).push(t); dirty(); renderThings(); renderStage(t.id); }
 function saveCast() { clearTimeout(castTimer); castTimer = setTimeout(() => post('/api/assist/cast', { project: PID, cast: A().cast || [] }).catch(e => toast(e.message)), 500); }
 function renderCast() {
   const out = $('castOut'), ready = !!A().story; $('castRecBtn').disabled = !ready;
@@ -1573,6 +1612,7 @@ function renderCast() {
     box.append(head, node('div', '', idea.role), node('div', 'hint', idea.description)); out.append(box);
   });
 }
+$('stageNewAsset').onclick = () => newStageThing('scene'); $('stageNewProp').onclick = () => newStageThing('prop');
 $('castRecBtn').onclick = () => busy($('castRecBtn'), $('castStatus'), 'Reading the story… this usually takes under a minute.', async () => { await save(); await post('/api/assist/recommend_cast', { project: PID }); await reloadProject(); renderCast(); });
 
 /* ----- step 5: shots ----- */
@@ -1642,7 +1682,7 @@ function loadShotAdds(wait) {
 function inPicture(shot) {
   const box = node('div', 'inpic'), actors = Object.fromEntries((P.actors || []).map(a => [a.id, a]));
   const cast = (A().cast || []).map(c => actors[c.actor_id]).filter(Boolean).map(a => ({ name: a.name || 'Actor', pic: (a.views || []).length > 0, kind: 'actor' }));
-  const seen = new Set(), things = allThings().map(x => x.t).filter(t => (t.name || '').trim() && !seen.has(t.name.toLowerCase()) && seen.add(t.name.toLowerCase()))
+  const seen = new Set(), leftOut = (A().left_out || []).map(n => n.toLowerCase()), things = allThings().map(x => x.t).filter(t => (t.name || '').trim() && !leftOut.includes(t.name.trim().toLowerCase()) && !seen.has(t.name.toLowerCase()) && seen.add(t.name.toLowerCase()))
     .map(t => ({ name: t.name, pic: (t.views || []).length > 0, kind: t.kind === 'prop' ? 'prop' : 'asset' }));
   shot.who ||= []; shot.what ||= [];
   box.append(node('span', 'hint', 'In this picture:'));
