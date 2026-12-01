@@ -35,8 +35,11 @@ It runs as a Docker container named `swift-director` that starts on boot (with `
 | `workflows.py` | Builds the ComfyUI job for each segment. |
 | `assist.py` | Assisted Storyboard: cut points, lyric matching and story prompts for the language model. |
 | `assist-service/` | Song analysis container (lyrics and beats). Built and started by `run.sh`. |
-| `launcher/` | SWIFT Director Launcher: a Windows program with a tab for each place reached over Tailscale. See `launcher/README.md`. |
 | `static/index.html` | The page. |
+
+SWIFT Director Launcher (the Windows program with a tab for each place reached over Tailscale) lives in its own
+repository, `SWIFT_Studio_Launcher`. It reads its tabs from `GET /api/launcher` (`launcher_manifest()` in `app.py`),
+which stays here.
 
 ## Sidebar
 
