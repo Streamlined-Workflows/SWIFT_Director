@@ -37,7 +37,7 @@ It runs as a Docker container named `swift-director` that starts on boot (with `
 | `assist-service/` | Song analysis container (lyrics and beats). Built and started by `run.sh`. |
 | `static/index.html` | The page. |
 
-SWIFT Director Launcher (the Windows program with a tab for each place reached over Tailscale) lives in its own
+SWIFT Studio Launcher (formerly SWIFT Director Launcher; the Windows program with a tab for each place reached over Tailscale) lives in its own
 repository, `SWIFT_Studio_Launcher`. It reads its tabs from `GET /api/launcher` (`launcher_manifest()` in `app.py`),
 which stays here.
 
