@@ -124,7 +124,7 @@ Paint over part of the picture (Paint and Erase, a brush size, Clear), then choo
   - **Describe what goes there**: say what the painted area should show, such as a stack of cargo crates.
   - **Remove**: say what to take out, such as the background actor. It is removed and the background behind it is continued.
 
-  FLUX 3 Image Klein is told where the painting is with a bounding box in its prompt, written as ComfyUI's `Flux3LayoutPrompt` writes it (`[ymin, xmin, ymax, xmax]` on a 0-1000 grid, cited as `<obj_1>`), edits the whole frame by instruction, and its result is pasted back only through the painting. FLUX.2 [dev] has no bounding boxes, so it repaints only inside the painting, as Fix an area does.
+  FLUX 3 Image Klein is told where the painting is with a bounding box in its prompt, written as ComfyUI's `Flux3LayoutPrompt` writes it (`[ymin, xmin, ymax, xmax]` on a 0-1000 grid, cited as `<obj_1>`), edits the whole frame by instruction, and its result is pasted back only through the painting. FLUX.2 [dev] has no bounding boxes, so it repaints only inside the painting.
 - **Keep it** (the paint shows green). Everything else is redrawn and the painted area comes back exactly. Tick **Also keep the subject** to have BiRefNet add the subject to what is kept. Describe **the new picture**: what everything you did not paint becomes. **Name what you kept** is optional and helps the model.
 
 **Edge softness** sets how gently the changed or kept area blends in (0 is a hard cut). Pictures over about 4 megapixels come back at 4 megapixels.
@@ -227,9 +227,9 @@ After a story is approved, step 4 (Cast) lets you tick which actors appear and w
 
 In Assisted Storyboard > Shots the language model also decides, for every segment after the first, whether it **continues** the previous shot or cuts to a **new scene** (place, subject or time changes, or the music turns sharply), with a one-line reason. New scenes get their own begin-frame description and image; continuing segments have their begin shot cleared. Each decision can be flipped by hand. **Render all** skips segments that would have to wait for a pick and lists them.
 
-## Fixing part of a picture
+## Editing a picture from the viewer
 
-Click a picture (Assets, Library > Images, Assisted Storyboard key frames) to open the viewer, then **Fix an area**: paint over the problem, describe what should be there, and Generate fix. FLUX.2 repaints only the painted area (`workflows.build_fix`: noise-masked sampling with the original as reference, then pasted back through the mask). The result is saved as a new picture; the original is kept.
+Click a picture (Assets, Library > Images, Assisted Storyboard key frames) to open the viewer. Its **Asset Removal**, **Remaster**, **Upscale** and **Add Effects** buttons open the picture on that tab of the Image Editor. When the picture came from a place that holds it (an actor's view, a scene asset or prop picture, a photo, or an Assisted Storyboard key frame), the Image Editor says so at the top, and every result made from it, or from a result made from it, gets **Apply in Place**: it goes back to where the picture came from and puts the result there. The earlier picture stays in the Library. If that place no longer holds the picture it had, nothing is replaced. (Identity Studio concepts keep their own Fix an area.)
 
 **Hugging Face key.** If the server has no key, Check for updates first asks for a read-only Hugging Face token. It is verified with Hugging Face, then stored in `data/hf_token` (owner-only, never committed, never sent back to the browser). Skip checks everything else; models that need access show a yellow triangle and are not attempted. A key saved by `hf auth login` on the server is used automatically.
 
@@ -287,10 +287,6 @@ names the ones visible in each frame ("Assets and props" under the frame). When 
 is made, the cast takes FLUX.2's four reference slots first and assets fill what is left, in the
 order scene assets, props, world assets; so a frame with nobody in it can show up to four. An
 asset that does not fit, or has no picture yet, is described in words in the prompt instead.
-
-**Fix an area** has a "Use:" list of assets and props that have a picture. Choosing one adds its
-first picture as an extra reference for the repaint, which is how a prop is swapped into a shot
-that is otherwise right.
 
 ## Audio Lab
 

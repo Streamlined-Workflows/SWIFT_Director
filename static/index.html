@@ -183,7 +183,10 @@
   .meter .track i { display:block; height:100%; width:0; background:var(--ok); transition:width .5s, background .5s; }
   #viewer { position:fixed; inset:0; z-index:50; background:rgba(8,9,12,.94); display:none; flex-direction:column; }
   #viewer.on { display:flex; }
-  #viewer .vbar { display:flex; gap:8px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
+  #viewer .vbar { display:flex; gap:8px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #viewer .vedit { display:inline-flex; gap:6px; flex-wrap:wrap; } #viewer .vedit[hidden] { display:none; }
+  .iefrom { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 12px; padding:8px 12px; border:1px solid var(--swift-green); border-radius:8px; background:var(--panel2); }
+  .iefrom[hidden] { display:none; }
   #viewer .vstage { flex:1; overflow:hidden; position:relative; cursor:grab; touch-action:none; }
   #viewer .vstage.drag { cursor:grabbing; } #viewer .vstage.paint { cursor:crosshair; }
   #viewer .vstage canvas { position:absolute; left:0; top:0; transform-origin:0 0; opacity:.5; pointer-events:none; }
@@ -546,6 +549,7 @@
   <!-- ===== Image Editor: Asset Removal, Remaster, Upscale, Effects ===== -->
   <div id="v-image" class="view">
     <section>
+      <div class="iefrom" id="ieFrom" hidden><span id="ieFromText"></span><span class="spacer"></span><button type="button" class="small" id="ieFromBack">Back without applying</button></div>
       <div class="toggle ieTabs" id="ieTabs" role="tablist" aria-label="Image Editor tools"></div>
       <div id="ieAbout" class="hint" style="margin:12px 0"></div>
       <div class="editGrid">
@@ -674,13 +678,14 @@
 <div id="viewer">
   <div class="vbar"><b id="vName"></b><span class="hint" id="vInfo"></span><span class="spacer"></span>
     <button class="small" id="vOut" title="Zoom out (-)">−</button><span id="vZoom" style="min-width:52px;text-align:center;font-variant-numeric:tabular-nums"></span><button class="small" id="vIn" title="Zoom in (+)">+</button>
-    <button class="small" id="vFit" title="Fit the whole picture (0)">Fit</button><button class="small" id="vFull" title="Actual pixels (1)">100%</button><button class="small primary" id="vFix" title="Paint over a problem area and describe how it should look">Fix an area</button><button class="small" id="vClose" title="Close (Esc)">✕ Close</button></div>
+    <button class="small" id="vFit" title="Fit the whole picture (0)">Fit</button><button class="small" id="vFull" title="Actual pixels (1)">100%</button>
+    <span id="vEdit" class="vedit" role="group" aria-label="Open in the Image Editor"><button class="small primary" data-tool="removal" title="Open this picture in Image Editor > Asset Removal">Asset Removal</button><button class="small primary" data-tool="remaster" title="Open this picture in Image Editor > Remaster">Remaster</button><button class="small primary" data-tool="upscale" title="Open this picture in Image Editor > Upscale">Upscale</button><button class="small primary" data-tool="effects" title="Open this picture in Image Editor > Effects">Add Effects</button></span>
+    <button class="small primary" id="vFix" title="Paint over a problem area and describe how it should look">Fix an area</button><button class="small" id="vClose" title="Close (Esc)">✕ Close</button></div>
   <div class="fixbar">
     <div class="toggle"><button id="fxPaint" class="on" title="Drag to mark the area to change">Paint</button><button id="fxErase" title="Drag to unmark">Erase</button><button id="fxMove" title="Drag to move the picture">Move</button></div>
     <label style="margin:0">Brush</label><input type="range" id="fxSize" min="8" max="200" value="48" style="width:110px">
     <button class="small" id="fxUndo">Undo</button><button class="small" id="fxClear">Clear</button>
     <input type="text" id="fxText" placeholder="What the painted area should show, e.g. plain dark background and her shoulder armour, no hair">
-    <select id="fxRef" title="Paint one of your props or assets into the marked area, copied from its first picture"><option value="">No prop or asset</option></select>
     <button class="primary" id="fxGo">Generate fix</button><span id="fxStatus" class="hint"></span>
   </div>
   <div class="vstage" id="vStage"><img id="vImg" alt="" draggable="false"><canvas id="vMask"></canvas></div>
@@ -1279,6 +1284,10 @@ function viewCard(actor, v) {
   d.querySelector('.ref').onchange = ev => { if (ev.target.checked && refs.size >= 4) { ev.target.checked = false; return toast('Up to 4 reference pictures.'); } ev.target.checked ? refs.add(v.image) : refs.delete(v.image); renderAssets(); };
   d.querySelector('select').onchange = ev => { if (moveStill(v.image, v.label, ev.target.value)) { actor.views = actor.views.filter(x => x !== v); if (!actor.views.length) P.actors = P.actors.filter(x => x !== actor); dirty(); } renderAssets(); };
   d.querySelector('.del').onclick = () => { actor.views = actor.views.filter(x => x !== v); dirty(); renderAssets(); };
+  d._place = { where: 'Assets', label: `${actor.name || 'Actor'} · ${v.label || 'view'}`, find: () => {
+    const a = P.actors.find(x => x === actor || (actor.id && x.id === actor.id)), w = a && a.views.find(x => x === v || (v.id && x.id === v.id));
+    return w && { now: w.image, put: img => { const r = refsOf(a); if (r.delete(w.image)) r.add(img); w.image = img; dirty(); } };
+  } };
   return d;
 }
 
@@ -1379,6 +1388,10 @@ function thingPanel(t, loreId, list) {
     c.querySelector('input').oninput = ev => { v.label = ev.target.value; changed(); };
     c.querySelector('.ref').onchange = ev => { if (ev.target.checked && refs.size >= 4) { ev.target.checked = false; return toast('Up to 4 reference pictures.'); } ev.target.checked ? refs.add(v.image) : refs.delete(v.image); renderThings(); };
     c.querySelector('.del').onclick = () => { t.views = t.views.filter(x => x !== v); changed(); renderThings(); };
+    c._place = { where: 'Assets', label: `${t.name || w.name} · ${v.label || 'picture'}`, find: () => {
+      const hit = allThings().find(x => x.t === t || (t.id && x.t.id === t.id)), cur = hit && hit.t.views.find(x => x === v || (v.id && x.id === v.id));
+      return cur && { now: cur.image, put: img => { if (refs.delete(cur.image)) refs.add(img); cur.image = img; changed(); } };
+    } };
     views.appendChild(c);
   });
   (P.image_jobs || []).filter(j => j.actor_id === t.id).forEach(j => {
@@ -1420,6 +1433,10 @@ function photoCard(ph) {
   d.querySelector('input').oninput = ev => { ph.name = ev.target.value; dirty(); };
   d.querySelector('select').onchange = ev => { if (moveStill(ph.image, ph.name, ev.target.value)) { P.photos = P.photos.filter(x => x !== ph); dirty(); } renderAssets(); };
   d.querySelector('.del').onclick = () => { P.photos = P.photos.filter(x => x !== ph); dirty(); renderAssets(); };
+  d._place = { where: 'Assets', label: ph.name || 'Photo', find: () => {
+    const cur = P.photos.find(x => x === ph || (ph.id && x.id === ph.id));
+    return cur && { now: cur.image, put: img => { cur.image = img; dirty(); } };
+  } };
   return d;
 }
 
@@ -1588,7 +1605,7 @@ $('edGo').onclick = async () => {
 
 /* ---------- Image Editor: Asset Removal, Remaster, Upscale, Effects ---------- */
 /* One picture is worked on at a time and shared by the four tools; every result goes to the project's library. */
-const IE = { tool: 'removal', info: null, img: null };
+const IE = { tool: 'removal', info: null, img: null, from: null };      /* from: the place a picture came from, for Apply in Place */
 const RM = { info: null, image: '', label: '', size: null, output: 'subject', model: '', grow: null };
 const RS = { model: '', feather: null, erase: false, brush: 5, painted: false, subject: false, canvas: null, drawing: false, last: null, paint: 'change', intent: 'describe' };
 const UP = { factor: 2, model: undefined };
@@ -1645,7 +1662,30 @@ $('rsFull').onclick = () => ieFull(true);
 $('rsFullExit').onclick = () => ieFull(false);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('ieStage').classList.contains('ieFull')) ieFull(false); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('ieStage').classList.contains('ieFull')) ieFull(false); });
+/* Apply in Place: a result made from the picture that came from somewhere (directly, or from a result made from it) can go back
+   there in its place. The place is found again by id when applied, and only if it still holds the picture it had. */
+function ieFromFamily() {
+  const f = IE.from; if (!f || f.pid !== PID) return new Set();
+  const fam = new Set([f.image]);
+  [...(P.generated || [])].sort((a, b) => (a.created || 0) - (b.created || 0)).forEach(g => { if (g.source && fam.has(g.source)) fam.add(g.image); });
+  return fam;
+}
+function ieGoBack(f) {
+  IE.from = null; renderImageEditor();
+  show(f.back || 'assets'); requestAnimationFrame(() => window.scrollTo({ top: f.scroll || 0 }));
+}
+function applyInPlace(g) {
+  const f = IE.from, at = f && f.pid === PID ? f.find() : null;
+  if (!at || at.now !== f.image) { toast(`${f ? f.label : 'That picture'} has changed or was removed since you opened it, so nothing was replaced. The result is in the Library.`); return; }
+  at.put(g.image);
+  ieGoBack(f);
+  toast(`Applied in place: ${f.label}. The earlier picture is still in the Library.`);
+}
+$('ieFromBack').onclick = () => { if (IE.from) ieGoBack(IE.from); };
 function renderImageEditor() {
+  const f = IE.from && IE.from.pid === PID ? IE.from : null;
+  $('ieFrom').hidden = !f;
+  if (f) $('ieFromText').innerHTML = `Editing <b>${esc(f.label)}</b> from ${esc(f.where)}. Press <b>Apply in Place</b> on a result to put it there instead.`;
   $('ieTabs').innerHTML = IE_TOOLS.map(([id, name]) => `<button type="button" role="tab" data-tool="${id}" aria-selected="${id === IE.tool}" class="${id === IE.tool ? 'on' : ''}">${esc(name)}</button>`).join('');
   $('ieTabs').querySelectorAll('button').forEach(b => b.onclick = () => { IE.tool = b.dataset.tool; renderImageEditor(); });
   $('ieAbout').textContent = IE_ABOUT[IE.tool];
@@ -1999,15 +2039,18 @@ function renderRemovalResults() {
     wrap.appendChild(d);
   }
   const modelName = id => ((RM.info || { models: [] }).models.find(m => m.id === id) || {}).name || id;
+  const family = ieFromFamily();
   for (const g of done) {
     const d = node('div', 'result'), url = view(g.image), how = g.removal || g.remaster || {};
     const model = (g.removal && how.output === 'background') || g.remaster ? modelName(how.model) : '';
     d.innerHTML = `<div class="checker"><img class="rmPic" alt="${esc(g.label || '')}" src="${url}"></div>` +
       `<div class="bar"><span>${esc(g.label || 'Picture')}${model ? ' · ' + esc(model) : ''} · ${when(g.created)}</span><span class="spacer"></span>` +
+      (family.has(g.source) ? `<button class="small primary inplace" title="Go back to ${esc(IE.from.where)} and put this result where ${esc(IE.from.label)} is">Apply in Place</button>` : '') +
       `<button class="ghost small again" title="Work on this result next">Use as picture</button><a class="btn small" href="${url}" download="${esc(g.image)}">Download</a>` +
       `<button class="ghost small del" title="Take it out of the library list">✕</button></div>`;
     d.querySelector('img').onclick = () => openViewer(url, g.label);
     d.querySelector('.again').onclick = () => { rmSetPicture(g.image, g.label); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    const inplace = d.querySelector('.inplace'); if (inplace) inplace.onclick = () => applyInPlace(g);
     d.querySelector('.del').onclick = async () => {
       if (!confirm('Take this result out of the project? The picture file stays on the server.')) return;
       try { P.generated = (await post('/api/generated/remove', { project: PID, id: g.id })).generated; renderRemovalResults(); } catch (e) { toast(e.message); }
@@ -2533,6 +2576,10 @@ function renderShots() {
     promptCount(text, 'image', () => shotAdds[r.key], 'for the ticked actors and assets, the visual style and the closing line');
     const job = (P.image_jobs || []).filter(j => j.kind === 'shot' && j.segment_id === r.seg.id && j.slot === r.slot).pop();
     const pic = r.seg[r.slot] ? node('img') : node('div', 'noimg'); if (r.seg[r.slot]) pic.src = view(r.seg[r.slot]);
+    row._place = { where: 'Assisted Storyboard', label: r.title + (r.slot === 'end_image' && r.key !== 'first' ? ' · end shot' : r.key === 'first' ? '' : ' · begin shot'), find: () => {
+      const seg = P.segments.find(x => x.id === r.seg.id);
+      return seg && { now: seg[r.slot], put: img => { seg[r.slot] = img; dirty(); } };
+    } };
     right.append(pic);
     if (job && job.status !== 'done') {
       const state = node('div', job.status === 'error' ? 'err' : 'busy', job.status === 'error' ? 'Failed: ' + (job.error || 'unknown error') : job.status === 'running' ? 'Generating…' : 'Waiting in the queue…');
@@ -2681,7 +2728,7 @@ $('freeBtn').onclick = async () => {
 setInterval(refreshUsage, 5000);
 
 /* ---------- picture viewer: zoom and pan ---------- */
-const V = { s: 1, x: 0, y: 0, fit: 1 };
+const V = { s: 1, x: 0, y: 0, fit: 1, place: null };
 function vPaint() { $('vMask').style.transform = $('vImg').style.transform = `translate(${V.x}px,${V.y}px) scale(${V.s})`; $('vZoom').textContent = Math.round(V.s * 100) + '%'; }
 function vZoomTo(scale, cx, cy) {                       /* keep the point under (cx, cy) where it is */
   const st = $('vStage').getBoundingClientRect(); cx ??= st.width / 2; cy ??= st.height / 2;
@@ -2693,20 +2740,33 @@ function vFit() {
   V.fit = V.s = Math.min(st.width / im.naturalWidth, st.height / im.naturalHeight, 1);
   V.x = (st.width - im.naturalWidth * V.s) / 2; V.y = (st.height - im.naturalHeight * V.s) / 2; vPaint();
 }
-function openViewer(src, name, fixer) {
-  /* `fixer`, when given, receives the painted mask and the description instead of the storyboard's own fix. Identity Studio uses it. */
-  FX.custom = typeof fixer === 'function' ? fixer : null;
-  FX.file = new URL(src, location.href).searchParams.get('filename'); FX.label = name || 'Picture'; fixMode(false);
-  $('vFix').style.display = FX.custom || (FX.file && PID) ? '' : 'none';
-  const pick = $('fxRef'); pick.style.display = FX.custom ? 'none' : ''; pick.innerHTML = '<option value="">No prop or asset</option>';      /* swap a prop into a good shot */
-  if (!FX.custom) allThings().filter(x => x.t.views.length && (x.t.name || '').trim()).forEach(x => { const o = node('option', '', 'Use: ' + x.t.name); o.value = x.t.views[0].image; pick.append(o); });
+function openViewer(src, name, extra) {
+  /* `extra` is either a fixer function (Identity Studio: it receives the painted mask and the description), or the place the
+     picture lives ({ where, label, find }), so an Image Editor result can be applied in its place. */
+  FX.custom = typeof extra === 'function' ? extra : null;
+  V.place = extra && typeof extra === 'object' ? extra : null;
+  const url = new URL(src, location.href);
+  FX.file = url.pathname === '/comfy/view' && (url.searchParams.get('type') || 'input') === 'input' && !url.searchParams.get('subfolder') ? url.searchParams.get('filename') : null;
+  FX.label = name || 'Picture'; fixMode(false);
+  $('vFix').style.display = FX.custom ? '' : 'none';
+  $('vEdit').hidden = !!FX.custom || !FX.file || !PID;
   $('vName').textContent = name || 'Picture'; $('vInfo').textContent = ''; $('vImg').style.visibility = 'hidden';
   $('vImg').onload = () => { $('vInfo').textContent = `${$('vImg').naturalWidth} × ${$('vImg').naturalHeight} · scroll to zoom, drag to move, double-click for 100%`; vFit(); $('vImg').style.visibility = ''; };
   $('viewer').classList.add('on'); $('vImg').src = src;
 }
 const closeViewer = () => $('viewer').classList.remove('on');
 
-/* ----- fix an area: paint a mask, describe the fix, FLUX.2 repaints only that part ----- */
+/* ----- the picture's Image Editor buttons: open it on that tab, remembering where it came from ----- */
+$('vEdit').querySelectorAll('button').forEach(b => b.onclick = () => {
+  const image = FX.file, label = FX.label.split(' · ').pop() || 'Picture', place = V.place;
+  closeViewer();
+  IE.tool = b.dataset.tool;
+  IE.from = place ? { ...place, image, back: currentView, scroll: window.scrollY, pid: PID } : null;
+  rmSetPicture(image, label);
+  show('image'); window.scrollTo({ top: 0 });
+});
+
+/* ----- fix an area (Identity Studio only): paint a mask, describe the fix, its own server repaints that part ----- */
 const FX = { file: null, label: '', mode: 'paint', undo: [], custom: null };
 function fixMode(on) {
   $('viewer').classList.toggle('fixing', on); $('vFix').textContent = on ? 'Cancel fix' : 'Fix an area'; $('vFix').classList.toggle('primary', !on);
@@ -2748,15 +2808,9 @@ function fxMaskFile() {                                  /* white where painted,
 $('fxGo').onclick = () => busy($('fxGo'), $('fxStatus'), 'Sending to the server…', async () => {
   if (!$('fxText').value.trim()) throw new Error('Describe what the painted area should look like.');
   const file = await fxMaskFile(); if (!file) throw new Error('Paint over the area to fix first.');
-  if (FX.custom) {
-    await FX.custom({ mask: file, prompt: $('fxText').value, width: $('vImg').naturalWidth, height: $('vImg').naturalHeight });
-    closeViewer(); toast('Fix queued. The new picture is added next to the original when it finishes; the original is kept.'); return;
-  }
-  const mask = await upload(file);
-  await save();
-  await post('/api/image/fix', { project: PID, image: FX.file, mask, prompt: $('fxText').value, width: $('vImg').naturalWidth, height: $('vImg').naturalHeight, label: FX.label.split(' · ').pop(), refs: $('fxRef').value ? [$('fxRef').value] : [] });
-  closeViewer(); await poll(true); redrawClips();
-  toast('Fix queued. The new picture is added next to the original when it finishes; the original is kept.');
+  if (!FX.custom) return;
+  await FX.custom({ mask: file, prompt: $('fxText').value, width: $('vImg').naturalWidth, height: $('vImg').naturalHeight });
+  closeViewer(); toast('Fix queued. The new picture is added next to the original when it finishes; the original is kept.');
 });
 $('vClose').onclick = closeViewer; $('vFit').onclick = vFit; $('vFull').onclick = () => vZoomTo(1);
 $('vIn').onclick = () => vZoomTo(V.s * 1.4); $('vOut').onclick = () => vZoomTo(V.s / 1.4);
@@ -2779,7 +2833,7 @@ document.addEventListener('click', ev => {                /* any picture in Asse
   const img = ev.target.closest('#v-assets .card img, .keyframe img'); if (!img) return;
   const card = img.closest('.card, .keyframe'), actor = img.closest('.actor')?.querySelector('.aname')?.value;
   const label = card.querySelector('input:not([type])')?.value || card.querySelector('.title, b')?.textContent || '';
-  openViewer(img.src, [actor, label].filter(Boolean).join(' · '));
+  openViewer(img.src, [actor, label].filter(Boolean).join(' · '), card._place || null);
 });
 
 /* ---------- AI models ---------- */

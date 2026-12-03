@@ -545,31 +545,6 @@ def thing_generate(pid, thing_id, lore_id=None, refs=None, views=None, extra="")
                                      lore_id=lore_id or None, label=label, owner=name) for label, framing in framings]}
 
 
-def image_fix(pid, image, mask, text, width, height, label, refs=None):
-    """Queue an inpaint: repaint the masked area of `image` as `text` describes. The original is kept."""
-    text = str(text or "").strip()[:800]
-    if not image or not mask:
-        raise ValueError("Paint over the area to fix first.")
-    if not text:
-        raise ValueError("Describe what the painted area should look like.")
-    with LOCK:
-        project = load_project(pid)
-        actor = next((a for a in project.get("actors", []) if any(v.get("image") == image for v in a.get("views", []))), None)
-        view = next((v for v in actor["views"] if v.get("image") == image), {}) if actor else {}
-        label = (view.get("label") or str(label or "Picture"))[:60].replace(" (fixed)", "") + " (fixed)"
-        prompt = (f"{text.rstrip('.')}. Only this part of the picture changes. It blends seamlessly with the rest of the image: "
-                  "the same character, art style, lighting and colours as the reference image, no visible seam, no text.")
-        threading.Thread(target=assist.unload, daemon=True).start()
-        known = {v["image"] for t in stage_items(project) for v in t.get("views", [])}      # only pictures of this storyboard's assets and props
-        extra = [r for r in (refs or []) if r in known][:3]
-        if extra:
-            prompt += " The painted area shows the object from the extra reference image" + ("s" if len(extra) > 1 else "") + ", with its shape, colours and markings kept."
-        graph = lambda seed, prefix: workflows.build_fix(image, mask, prompt, seed, int(width or 1248), int(height or 720), prefix, refs=extra)
-        stem = f"{workflows.safe_name((actor or {}).get('name') or 'picture')}_{workflows.safe_name(label)}"
-        return {"job": queue_still(project, prompt, [], stem, graph=graph, kind="fix", source=image, label=label,
-                                   actor_id=actor["id"] if actor else None, fix=text)}
-
-
 def queue_still(project, prompt, refs, stem, graph=None, missing="The FLUX.2 image model files are not on the server yet. ", **fields):
     """Queue one FLUX.2 image and record it on the project. Call with LOCK held. `graph(seed, prefix)` overrides the standard graph;
     `missing` starts the message shown when ComfyUI does not have a model file the graph names."""
@@ -2088,9 +2063,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(actor_describe(pid, payload.get("actor_id")))
             if path == "/api/actor/generate":
                 return self.send_json(actor_generate(pid, payload.get("actor_id"), payload.get("refs"), payload.get("views"), payload.get("extra")))
-            if path == "/api/image/fix":
-                return self.send_json(image_fix(pid, payload.get("image"), payload.get("mask"), payload.get("prompt"),
-                                                payload.get("width"), payload.get("height"), payload.get("label"), payload.get("refs")))
             if path == "/api/generated/remove":
                 return self.send_json(generated_remove(pid, payload.get("id")))
             if path == "/api/image_jobs/clear":
