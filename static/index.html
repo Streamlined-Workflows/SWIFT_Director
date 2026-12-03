@@ -11,7 +11,8 @@
 <link rel="stylesheet" href="/static/identity/identity-studio.css?v=9">
 <link rel="stylesheet" href="/static/config/config-center.css?v=2">
 <link rel="stylesheet" href="/static/audio/audio-lab.css?v=3">
-<link rel="stylesheet" href="/static/generator/asset-generator.css?v=17">
+<link rel="stylesheet" href="/static/generator/asset-generator.css?v=18">
+<link rel="stylesheet" href="/static/stagelab/stagelab.css?v=1">
 <link rel="stylesheet" href="/static/studio3d/studio3d.css?v=2">
 <style>
   /* Montserrat (SIL Open Font License 1.1), served from the server so the page needs no outside network. */
@@ -331,6 +332,7 @@
   <button data-view="assets">Assets</button>
   <button data-view="generator">Asset Generator</button>
   <button data-view="image">Image Editor</button>
+  <button data-view="stagelab">Stage Lab</button>
   <button data-view="library">Library</button>
   <button data-view="edit">Video Editing</button>
   <button data-view="audio">Audio Lab</button>
@@ -554,6 +556,7 @@
   </div>
 
   <!-- ===== Image Editor: Asset Removal, Remaster, Upscale, Effects ===== -->
+  <div id="v-stagelab" class="view"></div>
   <div id="v-image" class="view">
     <section>
       <div class="iefrom" id="ieFrom" hidden><span id="ieFromText"></span><span class="spacer"></span><button type="button" class="small" id="ieFromBack">Back without applying</button></div>
@@ -878,6 +881,7 @@ function show(name) {
     renderAssets(); if (scope.assets === 'all') loadAll().then(renderAssets); }
   if (name === 'edit') openVideoEdit();
   if (name === 'image') openImageEditor();
+  if (name === 'stagelab' && window.StageLab) window.StageLab.show();
   if (name === 'library') { renderLibrary(); if (scope.library === 'all') loadAll().then(renderLibrary); }
   if (name === 'system') { refreshSystem(); refreshUsage(); loadModels(); if (window.IdentityStudio) window.IdentityStudio.showModels($('identityModels')); }
   if (name === 'storyboard') { renderSegments(); }
@@ -2243,7 +2247,7 @@ $('libPicked').onclick = () => { libPickedOnly = true; $('libPicked').classList.
 /* ---------- live progress from ComfyUI ---------- */
 const prog = {};   // prompt_id -> { pass, value, max }
 function findResult(pid) { for (const s of P.segments) for (const r of (s.results || [])) if (r.prompt_id === pid) return r; return (P.image_jobs || []).find(j => j.prompt_id === pid) || null; }
-function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'image') renderRemovalResults(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
+function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'image') renderRemovalResults(); else if (currentView === 'stagelab' && window.StageLab) window.StageLab.render(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
 
 function onProgress(d) {
   const r = findResult(d.prompt_id); if (!r) return;
@@ -2998,7 +3002,8 @@ async function boot() {
 <script src="/static/generator/reference-assembly.js?v=1"></script>
 <script src="/static/generator/reference-generation.js?v=5"></script>
 <script src="/static/studio3d/studio3d.js?v=3"></script>
-<script src="/static/generator/asset-generator.js?v=18"></script>
+<script src="/static/generator/asset-generator.js?v=19"></script>
+<script src="/static/stagelab/stagelab.js?v=1"></script>
 <script src="/static/identity/vendor/imagetracer_v1.2.6.js"></script>
 <script src="/static/identity/teams-icons.js?v=9"></script>
 <script src="/static/identity/download.js?v=10"></script>

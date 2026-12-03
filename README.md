@@ -227,6 +227,17 @@ After a story is approved, step 4 (Cast) lets you tick which actors appear and w
 
 In Assisted Storyboard > Shots the language model also decides, for every segment after the first, whether it **continues** the previous shot or cuts to a **new scene** (place, subject or time changes, or the music turns sharply), with a one-line reason. New scenes get their own begin-frame description and image; continuing segments have their begin shot cleared. Each decision can be flipped by hand. **Render all** skips segments that would have to wait for a pick and lists them.
 
+## Stage Lab (prototype)
+
+A test bench for building a place once, so every shot set there shows the same room. **Stage Lab** in the menu has four steps:
+
+1. **Hero frame**: one picture of the place with nobody in it, made by FLUX 3 Image Klein from a description, or uploaded, or taken from the library.
+2. **360° panorama**: the page places the hero frame on a 2048 x 1024 equirectangular canvas (green everywhere it does not cover), and FLUX.2 Klein base 9B with nomadoor's 360° outpainting LoRA paints the rest of the room (`stagelab.build_pano`, as the LoRA author's ComfyUI workflow: LoRA 0.9, 20 steps, cfg 5). The hero frame's lens width sets how much of the room it covers.
+3. **Look around**: drag inside the panorama to turn the camera, scroll to zoom, and save camera views (1344 x 768). Two views facing different ways are the begin and end of a pan.
+4. **Redraw with an actor**: FLUX 3 Image Klein redraws a whole saved view with an actor in it. The view is its first reference and the actor's ticked Reference pictures (or first three pictures) the next ones. Nothing is pasted, so the actor sits in the seat and is lit by the room.
+
+Everything made here is also filed in the Library. Its models are under **Stage Lab (prototype)** in System status. FLUX.2 Klein 9B is under the FLUX Non-Commercial License (internal use only), and its Hugging Face page asks you to accept that licence before it downloads.
+
 ## Editing a picture from the viewer
 
 Click a picture (Assets, Library > Images, Assisted Storyboard key frames) to open the viewer. Its **Asset Removal**, **Remaster**, **Upscale** and **Add Effects** buttons open the picture on that tab of the Image Editor. When the picture came from a place that holds it (an actor's view, a scene asset or prop picture, a photo, or an Assisted Storyboard key frame), the Image Editor says so at the top, and every result made from it, or from a result made from it, gets **Apply in Place**: it goes back to where the picture came from and puts the result there. The earlier picture stays in the Library. If that place no longer holds the picture it had, nothing is replaced. (Identity Studio concepts keep their own Fix an area.)

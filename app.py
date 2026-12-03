@@ -27,6 +27,7 @@ import config
 import editing
 import removal
 import imageedit
+import stagelab
 import generator
 import reference
 import lore
@@ -340,6 +341,7 @@ def refresh_statuses(pid):
                         # page has cleared the finished job.
                         **({"ref": {k: res.get(k) for k in reference.JOB_FIELDS if res.get(k) is not None}} if res.get("kind") == "ref" else {}),
                         **({"removal": res.get("removal")} if res.get("kind") == "removal" else {}),
+                        **({"stage": res.get("stage")} if res.get("kind") == "stage" else {}),
                         "label": f"{actor.get('name') or 'Actor'} · {res.get('label')}" if actor
                                  else f"{res['owner']} · {res.get('label')}" if res.get("owner") else res.get("label") or "Picture"})
                 except (OSError, ValueError, KeyError) as e:
@@ -1229,6 +1231,74 @@ def image_save(pid, payload):
         return {"generated": project["generated"], "entry": entry}
 
 
+# ---------- Stage Lab (prototype) ----------
+
+def stage_info():
+    """What Stage Lab can run now, and the sizes and defaults the page works with."""
+    folders = {f: comfy_list("/models/" + f) for f in ("diffusion_models", "text_encoders", "vae", "loras")}
+    try:
+        clip = comfy_json("/object_info/CLIPLoader", timeout=10).get("CLIPLoader") or {}
+        types = list((clip.get("input", {}).get("required", {}).get("type") or [[]])[0])
+        ready = stagelab.readiness(folders, types)
+    except (OSError, AttributeError, TypeError, IndexError):
+        why = {"ready": False, "why": "ComfyUI could not be reached. Check System status."}
+        ready = {"hero": why, "pano": why, "shot": why}
+    return {"ready": ready, "hero_size": stagelab.HERO_SIZE, "pano_size": stagelab.PANO_SIZE, "fov": stagelab.FOV,
+            "max_cast": stagelab.MAX_CAST, "place": stagelab.DEFAULT_PLACE, "style": stagelab.DEFAULT_STYLE}
+
+
+def _stage_ready(step):
+    state = stage_info()["ready"][step]
+    if not state["ready"]:
+        raise ValueError(state["why"])
+
+
+def stage_queue(pid, step, settings, graph, source=""):
+    with LOCK:
+        project = load_project(pid)
+        threading.Thread(target=assist.unload, daemon=True).start()
+        record = {k: v for k, v in settings.items() if k not in ("cast",)}
+        return {"job": queue_still(project, "", [], f"stage_{step}", graph=graph, missing="A model file Stage Lab needs is not on the server yet. ",
+                                   kind="stage", source=source, label=stagelab.label(step, settings), stage={"step": step, **record},
+                                   steps=stagelab.PANO["steps"] if step == "pano" else stagelab.KLEIN3_STEPS)}
+
+
+def stage_hero(pid, payload):
+    settings = stagelab.clean_hero(payload)
+    _stage_ready("hero")
+    return stage_queue(pid, "hero", settings, lambda seed, prefix: stagelab.build_hero(settings, seed, prefix))
+
+
+def stage_pano(pid, payload):
+    settings = stagelab.clean_pano(payload)
+    control = data_png(payload.get("control"), "panorama control picture", tuple(stagelab.PANO_SIZE))
+    _stage_ready("pano")
+    name = comfy_upload(f"stage_{pid}_{new_id()}_control.png", control)
+    return stage_queue(pid, "pano", {**settings, "control": name},
+                       lambda seed, prefix: stagelab.build_pano(settings, name, seed, prefix), source=settings["hero"])
+
+
+def stage_view(pid, payload):
+    """File a camera view the page cut from a panorama."""
+    settings = stagelab.clean_view(payload)
+    data = data_png(payload.get("image"), "camera view")
+    with LOCK:
+        project = load_project(pid)
+        gid = new_id()
+        name = comfy_upload(f"stage_{pid}_{gid}_view.png", data)
+        entry = {"id": gid, "image": name, "kind": "stage", "created": time.time(), "source": settings["pano"],
+                 "label": stagelab.label("view", settings), "stage": {"step": "view", **settings}}
+        project.setdefault("generated", []).append(entry)
+        save_project(project, touch=False)
+        return {"generated": project["generated"], "entry": entry}
+
+
+def stage_shot(pid, payload):
+    settings = stagelab.clean_shot(payload)
+    _stage_ready("shot")
+    return stage_queue(pid, "shot", settings, lambda seed, prefix: stagelab.build_shot(settings, seed, prefix), source=settings["view"])
+
+
 def release_waiting(project):
     """Start any held renders whose starting picture is now known. Returns True if anything changed. Call with LOCK held."""
     changed = False
@@ -1937,6 +2007,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(removal_info())
             if url.path == "/api/image/info":
                 return self.send_json(image_info())
+            if url.path == "/api/stage/info":
+                return self.send_json(stage_info())
             if url.path == "/api/assist/vocals":
                 body = assist_vocals(query.get("project", [""])[0], query.get("part", [""])[0])
                 if body is None:
@@ -2130,6 +2202,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(image_upscale(pid, payload))
             if path == "/api/image/save":
                 return self.send_json(image_save(pid, payload))
+            if path == "/api/stage/hero":
+                return self.send_json(stage_hero(pid, payload))
+            if path == "/api/stage/pano":
+                return self.send_json(stage_pano(pid, payload))
+            if path == "/api/stage/view":
+                return self.send_json(stage_view(pid, payload))
+            if path == "/api/stage/shot":
+                return self.send_json(stage_shot(pid, payload))
             if path == "/api/result/delete":
                 with LOCK:
                     project = load_project(pid)

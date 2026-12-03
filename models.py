@@ -37,7 +37,7 @@ TEST_VOICE = "A warm, clear narrator with an even, unhurried pace."
 HASH_CACHE = os.path.join(DATA_DIR, "model_hashes.json")
 STATE_FILE = os.path.join(DATA_DIR, "model_status.json")
 TOKEN_FILE = os.path.join(DATA_DIR, "hf_token")          # a key entered in the AI models panel; data/ is never committed
-GATED = {"Lightricks/LTX-2.5"}                           # repos known to need a signed-in account that accepted the license
+GATED = {"Lightricks/LTX-2.5", "black-forest-labs/FLUX.2-klein-base-9b-fp8"}                           # repos known to need a signed-in account that accepted the license
 FINAL = ("current", "outdated", "missing", "error", "needs_key")
 CHUNK = 8 * 1024 * 1024
 
@@ -50,6 +50,9 @@ H3 = "Comfy-Org/MiniMax-H3"
 BIREFNET = "Comfy-Org/BiRefNet"
 KLEIN3 = "black-forest-labs/flux-3-image-klein-comfy"
 ESRGAN = "Comfy-Org/Real-ESRGAN_repackaged"
+KLEIN9_BASE = "black-forest-labs/FLUX.2-klein-base-9b-fp8"
+KLEIN9_TEXT = "Comfy-Org/vae-text-encorder-for-flux-klein-9b"          # sic: the repo's own spelling
+ERP_LORA = "nomadoor/flux-2-klein-9B-360-erp-outpaint-lora"
 
 GROUPS = [
     ("story", "Story clips", "Wan 2.1. Used whenever a segment is set to Story, and as the base of every Singing clip."),
@@ -64,6 +67,10 @@ GROUPS = [
      "(reference MM-20261202-84721). Nothing made with it is published or shown outside SWIFT until their formal written authorization arrives."),
     ("removal", "Image Editor", "BiRefNet finds the subject of a picture; FLUX 3 Image Klein repairs and remasters pictures; RealESRGAN upscales them. "
      "Klein also uses the FLUX.2 VAE listed under Stills. Nothing is downloaded until you press Download."),
+    ("stagelab", "Stage Lab (prototype)", "Turns one picture of a place into a 360° panorama, so every shot in that place can be cut from the "
+     "same room. FLUX.2 Klein base 9B with a 360° outpainting LoRA; it also uses the FLUX.2 VAE listed under Stills. FLUX.2 Klein 9B is "
+     "under the FLUX Non-Commercial License: internal use only. Its Hugging Face page asks you to accept that licence before it can be "
+     "downloaded. Nothing is downloaded until you press Download."),
     ("ltx", "LTX-2.5 (installed for testing)", "Not used by SWIFT Director yet. Listed so it stays current while we evaluate it as the next video engine."),
 ]
 
@@ -179,6 +186,21 @@ CATALOG = [
          repos=[ESRGAN], optional=True, licence="BSD-3-Clause (commercial use allowed)", maker="Xintao Wang (Tencent ARC); packaged by Comfy-Org",
          use="Redraws a picture at four times its size with more detail. Image Editor's Upscale uses it, then sizes the result exactly; "
              "Video Editing's Upscale can use it on every frame of a clip."),
+    # ---- Stage Lab (prototype) ----
+    dict(id="klein9_base", group="stagelab", name="FLUX.2 Klein base 9B (8-bit)", file="flux-2-klein-base-9b-fp8.safetensors",
+         folder="diffusion_models", repos=[KLEIN9_BASE], optional=True,
+         licence="FLUX Non-Commercial License (internal use only)", maker="Black Forest Labs",
+         use="Paints the rest of a 360° panorama around one picture of a place. The undistilled base model, which the panorama LoRA "
+             "was trained for; 20 steps a panorama."),
+    dict(id="klein9_text", group="stagelab", name="Qwen3 8B text encoder for FLUX.2 Klein 9B", file="qwen_3_8b_fp8mixed.safetensors",
+         folder="text_encoders", repos=[KLEIN9_TEXT, "Comfy-Org/flux2-klein-9B"], optional=True,
+         licence="Apache 2.0 (Qwen3); comes with FLUX.2 Klein 9B", maker="Alibaba; packaged by Comfy-Org",
+         use="Reads the panorama instruction for FLUX.2 Klein base 9B."),
+    dict(id="erp_lora", group="stagelab", name="360° panorama outpainting (LoRA for Klein 9B)", file="flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors",
+         folder="loras", repos=[ERP_LORA], optional=True,
+         licence="Follows the base model's licence (FLUX Non-Commercial)", maker="nomadoor",
+         use="Teaches FLUX.2 Klein 9B to fill a 2:1 panorama around the pictures placed on it, with the horizon level and the "
+             "left and right edges meeting."),
     # ---- LTX-2.5 ----
     dict(id="ltx_model", group="ltx", name="LTX-2.5 22B distilled", file="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
          folder="diffusion_models", repos=[LTX], optional=True,
