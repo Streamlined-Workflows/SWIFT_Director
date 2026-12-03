@@ -32,7 +32,8 @@ MODELS = {
     "flux2_text": "mistral_3_small_flux2_bf16.safetensors",
     "flux2_vae": "flux2-vae.safetensors",
     # MiniMax H3, an optional engine for Story segments that makes sound with the picture
-    "h3_unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "h3_unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",          # 21 GB, 8-bit: used when the one below is absent
+    "h3_unet_full": "minimax_h3_fl2va_pruned_bf16.safetensors",             # 40 GB, not compressed: used when it is on the server
     "h3_text": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
     "h3_video_vae": "minimax_h3_video_vae_fp16.safetensors",
     "h3_audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
@@ -334,7 +335,7 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     if singing and not song:
         raise ValueError("A singing segment needs a song loaded.")
     g = Graph()
-    model = g.out(g.add("UNETLoader", unet_name=MODELS["h3_unet"], weight_dtype="default"))
+    model = g.out(g.add("UNETLoader", unet_name=seg.get("h3_model") or MODELS["h3_unet"], weight_dtype="default"))
     if fast:
         model = g.out(g.add("LoraLoaderModelOnly", lora_name=MODELS["h3_turbo"], strength_model=1.0, model=model))
     clip = g.add("CLIPLoader", clip_name=MODELS["h3_text"], type="minimax", device="default")

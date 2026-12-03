@@ -1366,7 +1366,7 @@ function resultCard(seg, r, inLibrary) {
   else if (r.status === 'waiting') media = `<div class="wait"><div>On hold</div><div class="hint">${esc(r.wait || 'Waiting for the segment before this one.')}</div></div>`;
   else media = `<div class="wait"><div>${r.status === 'running' ? 'Rendering on the server…' : 'Waiting in the queue…'}</div><div class="pbar"><i id="pb-${r.id}"></i></div><div id="pt-${r.id}" class="hint"></div></div>`;
   d.innerHTML = media + (inLibrary ? `<div class="title">${esc(seg.name || 'Segment')}</div>` : '') +
-    `<div class="bar"><span>${esc(r.engine || '')}${internalOnly(r.engine)}${inLibrary ? ' · ' + when(r.finished || r.created) : ' · seed ' + r.seed}</span><span class="spacer"></span>` +
+    `<div class="bar"><span>${esc(r.engine || '')}${r.weights ? ' · ' + esc(r.weights) + ' model' : ''}${internalOnly(r.engine)}${inLibrary ? ' · ' + when(r.finished || r.created) : ' · seed ' + r.seed}</span><span class="spacer"></span>` +
     (r.status === 'done' ? `<button class="ghost small pick">${seg.chosen === r.id ? '★ picked' : '☆ pick'}</button>` : '') +
     (inLibrary && url ? `<a class="btn small" href="${url}" download="${esc(file.filename)}">Download</a><button class="ghost small goto">Open segment</button>` : '') +
     `<button class="ghost small del" title="Remove">✕</button></div>`;

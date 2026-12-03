@@ -176,6 +176,22 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(next(n for n in premium.values() if n["class_type"] == "BasicScheduler")["inputs"]["steps"], 20)
         self.assertEqual(workflows.engine(dict(SEG, video_model="h3_premium")), "MiniMax H3 premium")
 
+    def test_h3_uses_the_uncompressed_model_when_the_server_has_it(self):
+        name = lambda g: next(n for n in g.values() if n["class_type"] == "UNETLoader")["inputs"]["unet_name"]
+        self.assertEqual(name(workflows.build(dict(SEG, video_model="h3"), SONG, 1)), workflows.MODELS["h3_unet"])
+        self.assertEqual(name(workflows.build(dict(SEG, video_model="h3", h3_model=workflows.MODELS["h3_unet_full"]), SONG, 1)), "minimax_h3_fl2va_pruned_bf16.safetensors")
+        real = app.comfy_json
+        try:
+            for have, want in (({"_http_error": 500}, "h3_unet"), (["minimax_h3_fl2va_pruned_bf16.safetensors", "x"], "h3_unet_full"), (["x"], "h3_unet")):
+                app._H3_SEEN.update(at=0.0, name=None)
+                app.comfy_json = lambda path, payload=None, timeout=30, have=have: have
+                self.assertEqual(app.h3_model(), workflows.MODELS[want])
+            app.comfy_json = lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked again within the minute"))
+            self.assertEqual(app.h3_model(), workflows.MODELS["h3_unet"])
+        finally:
+            app.comfy_json = real
+            app._H3_SEEN.update(at=0.0, name=None)
+
     def test_h3_keeps_its_own_sound_only_when_asked_and_only_in_one_pass(self):
         made = workflows.build(dict(SEG, video_model="h3", sound="made"), SONG, 7)
         self.assertTrue(linked(made))

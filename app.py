@@ -1043,6 +1043,23 @@ def resolve_begin(project, seg):
     return picked["last_image"], None
 
 
+_H3_SEEN = {"at": 0.0, "name": None}
+
+
+def h3_model():
+    """The H3 model file to render with: the uncompressed 40 GB one when ComfyUI has it, the 8-bit one otherwise.
+    Asked of ComfyUI at most once a minute, so adding the file takes effect without a restart."""
+    if time.time() - _H3_SEEN["at"] > 60:
+        try:
+            have = comfy_json("/models/diffusion_models", timeout=10)
+        except OSError:
+            have = None
+        if isinstance(have, list):
+            full = workflows.MODELS["h3_unet_full"]
+            _H3_SEEN.update(at=time.time(), name=full if full in have else workflows.MODELS["h3_unet"])
+    return _H3_SEEN["name"] or workflows.MODELS["h3_unet"]
+
+
 def queue_clip(project, seg, begin, rid):
     """Send one render of a segment to ComfyUI and return the fields that describe the queued job."""
     seed = random.randint(1, 2**31 - 1)
@@ -1055,7 +1072,8 @@ def queue_clip(project, seg, begin, rid):
             drive = comfy_upload(f"voice_{project['id']}.mp3", voice) if voice else None
         except (ValueError, OSError):
             drive = None
-    graph = workflows.build(dict(seg, begin_image=begin, drive_audio=drive), (project.get("song") or {}).get("filename"), seed,
+    weights = h3_model() if workflows.uses_h3(seg) else None
+    graph = workflows.build(dict(seg, begin_image=begin, drive_audio=drive, h3_model=weights), (project.get("song") or {}).get("filename"), seed,
                             width=int(settings.get("width", 832)), height=int(settings.get("height", 480)), prefix=prefix)
     reply = comfy_json("/prompt", {"prompt": graph, "client_id": "storyboard"})
     if reply.get("_http_error") or reply.get("node_errors") or not reply.get("prompt_id"):
@@ -1065,7 +1083,8 @@ def queue_clip(project, seg, begin, rid):
         raise ValueError("ComfyUI rejected the job: " + detail[:600])
     return {"prompt_id": reply["prompt_id"], "seed": seed, "status": "queued", "created": time.time(),
             "engine": workflows.engine(seg), "prompt": seg.get("prompt", ""), "begin": begin,
-            **({"follows": "voice" if drive else "song"} if workflows.uses_h3(seg) and seg.get("type") == "singing" else {}), **workflows.plan(seg)}
+            **({"follows": "voice" if drive else "song"} if workflows.uses_h3(seg) and seg.get("type") == "singing" else {}),
+            **({"weights": "uncompressed" if weights == workflows.MODELS["h3_unet_full"] else "8-bit"} if weights else {}), **workflows.plan(seg)}
 
 
 # ---------- Video Editing: tools that work on a finished clip ----------
