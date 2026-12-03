@@ -112,6 +112,15 @@
   .iePaint { position:relative; display:inline-block; max-width:100%; line-height:0; }
   .iePaint img { max-width:100%; max-height:420px; display:block; }
   .iePaint canvas { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:none; }
+  button.danger { color:var(--swift-danger); border-color:var(--swift-danger); } button.danger:hover { background:var(--swift-danger); color:#fff; border-color:var(--swift-danger); }
+  #rmRemove { margin-left:6px; } #rmRemove[hidden] { display:none; } #rsTools .grow { flex:1; } #rsFullExit[hidden], #rsFull[hidden] { display:none; }
+  /* Fullscreen edit: the paint tools on top, the picture as large as the screen allows below them. */
+  #ieStage.ieFull { position:fixed; inset:0; z-index:80; display:flex; flex-direction:column; gap:10px; padding:14px 18px; background:var(--bg); }
+  #ieStage.ieFull #rsTools { order:-1; margin-top:0 !important; padding-bottom:10px; border-bottom:1px solid var(--line); }
+  #ieStage.ieFull #rmPreview { flex:1; min-height:0; margin:0; }
+  #ieStage.ieFull .iePaint img { max-width:none; max-height:none; }
+  #ieStage.ieFull #rmAbout { text-align:center; }
+  body.ie-full { overflow:hidden; }
   #fxCanvas { max-width:100%; max-height:420px; display:block; }
   .fxLayer { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:var(--bg); }
   .fxLayer .fxHead { display:flex; gap:8px; align-items:center; } .fxLayer .fxHead b { flex:1; }
@@ -544,12 +553,19 @@
           <label>Picture</label>
           <span id="rmAdd" class="addsrc"><button type="button" class="small" id="rmAddBtn" aria-haspopup="true" aria-expanded="false">Add a picture</button><input type="file" id="rmFile" accept="image/png,image/jpeg,image/webp" hidden>
             <span class="addmenu" id="rmMenu" hidden><button type="button" class="small" id="rmUp">Upload</button><button type="button" class="small" id="rmLib">Apply from Library</button></span></span>
-          <div id="rmPreview" class="edPreview"><span class="hint">Add a picture to work on.</span></div>
-          <div id="rmAbout" class="hint"></div>
-          <div id="rsTools" class="row" style="margin-top:8px;display:none">
-            <div class="toggle"><button type="button" id="rsPaint" class="on">Paint</button><button type="button" id="rsErase">Erase</button></div>
-            <label for="rsBrush" style="margin:0">Brush <b id="rsBrushVal"></b></label><input type="range" id="rsBrush" min="1" max="20" value="5" style="width:120px">
-            <button type="button" class="small ghost" id="rsClear">Clear</button>
+          <button type="button" class="small danger" id="rmRemove" hidden title="Take this picture out. Nothing is deleted from the project.">Remove Image</button>
+          <!-- The stage: the picture and its paint tools. Fullscreen edit lays the same elements over the whole screen. -->
+          <div id="ieStage" role="region" aria-label="Picture">
+            <div id="rmPreview" class="edPreview"><span class="hint">Add a picture to work on.</span></div>
+            <div id="rmAbout" class="hint"></div>
+            <div id="rsTools" class="row" style="margin-top:8px;display:none">
+              <div class="toggle"><button type="button" id="rsPaint" class="on">Paint</button><button type="button" id="rsErase">Erase</button></div>
+              <label for="rsBrush" style="margin:0">Brush <b id="rsBrushVal"></b></label><input type="range" id="rsBrush" min="1" max="20" value="5" style="width:120px">
+              <button type="button" class="small ghost" id="rsClear">Clear</button>
+              <span class="grow"></span>
+              <button type="button" class="small" id="rsFull" title="Paint on a much larger picture">⛶ Fullscreen edit</button>
+              <button type="button" class="small" id="rsFullExit" hidden title="Back to the Remaster page (Esc)">✕ Exit fullscreen</button>
+            </div>
           </div>
         </div>
         <div>
@@ -1598,12 +1614,45 @@ function rmSetPicture(image, label) {
   $('rmPreview').dataset.mode = '';
   renderImageEditor();
 }
+function rmClearPicture() {
+  ieFull(false);
+  RM.image = ''; RM.label = ''; RM.size = null; IE.img = null; RS.canvas = null; RS.painted = false;
+  $('rmPreview').dataset.mode = '';
+  renderImageEditor();
+}
+/* Fullscreen edit moves nothing: the stage that already holds the picture and the paint tools covers the window
+   (and the screen, when the browser allows it). The canvas keeps its strokes; only its displayed size changes. */
+function ieFull(on) {
+  const st = $('ieStage');
+  if (on === st.classList.contains('ieFull')) return;
+  st.classList.toggle('ieFull', on); document.body.classList.toggle('ie-full', on);
+  ieFit();
+  $('rsFull').hidden = on; $('rsFullExit').hidden = !on;
+  if (on) { if (st.requestFullscreen) st.requestFullscreen().catch(() => {}); $('rsFullExit').focus(); }
+  else { if (document.fullscreenElement === st) document.exitFullscreen().catch(() => {}); $('rsFull').focus(); }
+}
+/* In fullscreen the picture is scaled, up or down, to the largest size that fits the space under the tools. */
+function ieFit() {
+  const img = $('rmPreview').querySelector('.iePaint img'); if (!img) return;
+  if (!$('ieStage').classList.contains('ieFull') || !RM.size) { img.style.width = img.style.height = ''; return; }
+  img.style.width = img.style.height = '1px';                        // let the preview take its free size before measuring
+  const box = $('rmPreview'), s = Math.min(box.clientWidth / RM.size.w, box.clientHeight / RM.size.h);
+  img.style.width = Math.floor(RM.size.w * s) + 'px'; img.style.height = Math.floor(RM.size.h * s) + 'px';
+}
+window.addEventListener('resize', ieFit);
+$('rmRemove').onclick = rmClearPicture;
+$('rsFull').onclick = () => ieFull(true);
+$('rsFullExit').onclick = () => ieFull(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('ieStage').classList.contains('ieFull')) ieFull(false); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('ieStage').classList.contains('ieFull')) ieFull(false); });
 function renderImageEditor() {
   $('ieTabs').innerHTML = IE_TOOLS.map(([id, name]) => `<button type="button" role="tab" data-tool="${id}" aria-selected="${id === IE.tool}" class="${id === IE.tool ? 'on' : ''}">${esc(name)}</button>`).join('');
   $('ieTabs').querySelectorAll('button').forEach(b => b.onclick = () => { IE.tool = b.dataset.tool; renderImageEditor(); });
   $('ieAbout').textContent = IE_ABOUT[IE.tool];
   for (const [id] of IE_TOOLS) $('iePane-' + id).hidden = id !== IE.tool;
   $('rsTools').style.display = IE.tool === 'remaster' && RM.size ? '' : 'none';
+  $('rmRemove').hidden = !RM.image;
+  if (IE.tool !== 'remaster' || !RM.size) ieFull(false);
   iePreview();
   if (IE.tool === 'removal') renderRemoval();
   if (IE.tool === 'remaster') renderRemaster();
