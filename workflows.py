@@ -292,6 +292,11 @@ def uses_h3(seg):
     return str(seg.get("video_model") or "").startswith("h3")
 
 
+def takes_end_shot(seg):
+    """InfiniteTalk singing only takes a start picture. Everything else, H3 singing included, can land on an end shot."""
+    return seg.get("type") != "singing" or uses_h3(seg)
+
+
 def h3_snap(frames):
     """H3 makes 17 frames a block plus 5: round a frame count up to the next length it accepts."""
     frames = max(5, int(frames))
@@ -316,7 +321,7 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     server on 2026-12-02, with the begin shot connected as first_frame and an end shot, when there is one, as last_frame.
 
     A Singing segment also anchors its part of the song at frame 0 of every pass with MiniMaxH3AddGuide, so the picture is
-    made to that sound. The voice alone (seg["drive_audio"], when the song has been separated) is what it follows; the clip
+    made to that sound, and it lands on an end shot like a Story segment does. The voice alone (seg["drive_audio"], when the song has been separated) is what it follows; the clip
     itself carries the full song. Following ComfyUI's guide for the node; not yet confirmed to hold a mouth to sung words."""
     duration = float(seg["end"]) - float(seg["start"])
     total, passes = h3_plan(duration)
@@ -338,7 +343,7 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     sigmas = g.add("BasicScheduler", scheduler="simple", steps=H3_FAST_STEPS if fast else H3_STEPS, denoise=1, model=model)
     fit = lambda link: g.out(g.add("ImageScale", image=link, upscale_method="lanczos", width=width, height=height, crop="center"))
     start_link = fit(g.out(g.add("LoadImage", image=seg["begin_image"])))
-    end_link = fit(g.out(g.add("LoadImage", image=seg["end_image"]))) if seg.get("end_image") and not singing else None
+    end_link = fit(g.out(g.add("LoadImage", image=seg["end_image"]))) if seg.get("end_image") else None
     audio_vae = g.out(g.add("VAELoader", vae_name=MODELS["h3_audio_vae"])) if singing or keeps_made_sound(seg) else None
     heard = g.out(g.add("LoadAudio", audio=seg.get("drive_audio") or song)) if singing else None
 
@@ -382,7 +387,7 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
 def engine(seg):
     """Which engine renders this segment."""
     if uses_h3(seg):
-        kind = " singing" if seg.get("type") == "singing" else (" to end shot" if seg.get("end_image") else "")
+        kind = (" singing" if seg.get("type") == "singing" else "") + (" to end shot" if seg.get("end_image") else "")
         return "MiniMax H3" + {"h3_fast": " fast", "h3_premium": " premium"}.get(seg.get("video_model"), "") + kind
     if seg.get("type") == "singing":
         return "singing"

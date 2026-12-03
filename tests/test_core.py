@@ -75,6 +75,9 @@ class ProjectTests(unittest.TestCase):
         segs = [dict(SEG, id="a", video_model="h3", sound="made"), dict(SEG, id="b", video_model="something else", sound="loud")]
         out = app.merge_project(p["id"], {"segments": segs})["segments"]
         self.assertEqual([(s["video_model"], s["sound"]) for s in out], [("h3", "made"), ("", "")])
+        sing = [dict(SEG, id="a", type="singing", video_model="h3", end_image="e.png"), dict(SEG, id="b", type="singing", end_image="e.png")]
+        kept = app.merge_project(p["id"], {"segments": sing})["segments"]
+        self.assertEqual([s["end_image"] for s in kept], ["e.png", None])                     # an end shot stays on H3 singing, not on InfiniteTalk
 
     def test_assets_of_every_kind_are_saved_from_the_browser(self):
         p = self.new()
@@ -116,7 +119,8 @@ class GraphTests(unittest.TestCase):
         h3 = dict(SEG, video_model="h3")
         self.assertEqual(workflows.engine(h3), "MiniMax H3")
         self.assertEqual(workflows.engine(dict(h3, video_model="h3_fast", end_image="e.png")), "MiniMax H3 fast to end shot")
-        self.assertEqual(workflows.engine(dict(h3, type="singing", end_image="e.png")), "MiniMax H3 singing")
+        self.assertEqual(workflows.engine(dict(h3, type="singing", end_image="e.png")), "MiniMax H3 singing to end shot")
+        self.assertEqual(workflows.engine(dict(h3, type="singing")), "MiniMax H3 singing")
         self.assertEqual(workflows.engine(dict(SEG, type="singing")), "singing")             # InfiniteTalk unless H3 is chosen
         self.assertNotIn("MiniMaxH3ImageToVideo", kinds(workflows.build(dict(SEG, type="singing"), SONG, 1)))
 
@@ -132,8 +136,13 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(g[next(n for n in g.values() if n["class_type"] == "BasicGuider")["inputs"]["conditioning"][0]]["class_type"], "MiniMaxH3AddGuide")
         self.assertEqual({n["inputs"]["audio"] for n in g.values() if n["class_type"] == "LoadAudio"}, {"voice.mp3", "song.wav"})   # the clip carries the song
         self.assertNotIn("VAEDecodeAudio", kinds(g))
-        self.assertFalse(any("last_frame" in n["inputs"] for n in g.values()))               # singing has no end shot
+        node = next(n for n in g.values() if n["class_type"] == "MiniMaxH3ImageToVideo")["inputs"]
+        self.assertTrue({"first_frame", "last_frame"} <= set(node))                           # on H3, singing can land on an end shot
+        self.assertFalse(any("last_frame" in n["inputs"] for n in workflows.build(dict(sing, end_image=None), "song.wav", 7).values()))
+        self.assertNotIn("MiniMaxH3ImageToVideo", kinds(workflows.build(dict(sing, video_model=""), "song.wav", 7)))   # InfiniteTalk, start picture only
         long = workflows.build(dict(sing, end=SEG["start"] + 20, drive_audio=None), "song.wav", 7)
+        ends = ["last_frame" in n["inputs"] for n in long.values() if n["class_type"] == "MiniMaxH3ImageToVideo"]
+        self.assertEqual(ends, [False, True])                                                # only the last joined pass lands on it
         starts = [long[n["inputs"]["audio"][0]]["inputs"]["start_index"] for n in long.values() if n["class_type"] == "MiniMaxH3AddGuide"]
         self.assertEqual(len(starts), 2)
         self.assertAlmostEqual(starts[1], 10.0 + 361 / 24)                                   # the second pass opens on frame 361

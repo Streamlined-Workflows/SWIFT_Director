@@ -1041,7 +1041,7 @@ function beginOf(i) {
   if (s.begin_image) return { image: s.begin_image, inherited: false, note: i > 0 ? 'New angle: starts on its own begin shot.' : '' };
   if (i === 0) return { image: null, inherited: false, note: 'The first segment needs a begin shot.' };
   const prev = P.segments[i - 1], name = prev.name || 'segment ' + i;
-  if (prev.type !== 'singing' && prev.end_image) return { image: prev.end_image, inherited: true, first: 'Using previous end shot', note: `Continues from the end shot of "${name}".` };
+  if (takesEnd(prev) && prev.end_image) return { image: prev.end_image, inherited: true, first: 'Using previous end shot', note: `Continues from the end shot of "${name}".` };
   const picked = (prev.results || []).find(r => r.id === prev.chosen && r.status === 'done');
   if (picked && picked.last_image) return { image: picked.last_image, inherited: true, first: 'Using last frame of picked clip', note: `Continues from the last frame of the clip picked on "${name}".` };
   if (picked) return { image: null, inherited: false, first: 'Continue from previous…', note: `The clip picked on "${name}" has no saved last frame (it was made before this was added). Render "${name}" again and pick a new clip, or choose a begin shot here.`, bad: true };
@@ -1284,10 +1284,13 @@ $('addSeg').onclick = () => {
   retime(); renderSegments(); dirty();
 };
 
+/* InfiniteTalk singing only takes a start picture. Everything else, H3 singing included, can land on an end shot. */
+const takesEnd = seg => seg.type !== 'singing' || (seg.video_model || '').startsWith('h3');
+
 function shotBox(seg, key, label, inherited, firstText) {
-  if (key === 'end_image' && seg.type === 'singing') {      /* the lip sync engine only takes a start image */
+  if (key === 'end_image' && !takesEnd(seg)) {
     const off = document.createElement('div'); off.className = 'shot'; off.style.opacity = '.55';
-    off.innerHTML = `<label>${label}</label><div class="empty">not used</div><div class="hint">Singing clips have no end shot</div>`;
+    off.innerHTML = `<label>${label}</label><div class="empty">not used</div><div class="hint">Singing on InfiniteTalk has no end shot. An H3 video model can use one.</div>`;
     return off;
   }
   const own = seg[key], img = own || inherited || null;
@@ -1368,7 +1371,7 @@ function renderSegments() {
           <div class="row" style="margin-top:8px">
             <div><label>Runs</label><input class="num runs" type="number" min="1" max="8" value="${seg.runs}"></div>
             <button class="primary go">Render</button>
-            <span class="${begin.bad ? 'warn' : 'hint'}">${seg.type === 'singing' ? 'Singing: the mouth follows this part of the song.'
+            <span class="${begin.bad ? 'warn' : 'hint'}">${seg.type === 'singing' ? 'Singing: the mouth follows this part of the song.' + (seg.end_image && h3 ? ' Lands on the end shot.' : '')
               : (seg.end_image ? 'Story: moves from the begin shot to the end shot.' : 'Story: animates the begin shot.')}${h3 ? ' Rendered by MiniMax H3.' : ''} ${esc(begin.note || '')}</span>
           </div>
         </div>
@@ -1383,10 +1386,10 @@ function renderSegments() {
     lenEl.onchange = () => renderSegments();
     if (startEl) startEl.oninput = () => { const keep = seg.end - seg.start; seg.start = Math.max(0, +startEl.value || 0); seg.end = seg.start + keep; retime(); refreshTimes(); drawWave(); dirty(); };
     const vm = el.querySelector('.vmodel'), ms = el.querySelector('.madesound');
-    if (vm) vm.onchange = () => { seg.video_model = vm.value; renderSegments(); dirty(); };
+    if (vm) vm.onchange = () => { seg.video_model = vm.value; if (!takesEnd(seg)) seg.end_image = null; renderSegments(); dirty(); };
     if (ms) ms.onchange = () => { seg.sound = ms.checked ? 'made' : ''; dirty(); };
     el.querySelector('.t-story').onclick = () => { seg.type = 'story'; renderSegments(); dirty(); };
-    el.querySelector('.t-sing').onclick = () => { seg.type = 'singing'; seg.end_image = null; renderSegments(); dirty(); };
+    el.querySelector('.t-sing').onclick = () => { seg.type = 'singing'; if (!takesEnd(seg)) seg.end_image = null; renderSegments(); dirty(); };
     el.querySelector('.play').onclick = () => { if (!P.song) return toast('Choose a song first.'); const a = $('audio'); a.currentTime = seg.start; stopAt = seg.end; a.play(); };
     el.querySelector('.delseg').onclick = () => { if (confirm('Delete "' + (seg.name || 'this segment') + '" and its results?')) { P.segments = P.segments.filter(s => s !== seg); retime(); renderSegments(); dirty(); } };
     el.querySelector('.go').onclick = async ev => {

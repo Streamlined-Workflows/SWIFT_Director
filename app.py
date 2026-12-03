@@ -217,9 +217,9 @@ def merge_project(pid, incoming):
                 out[key] = seg.get(key, kept.get(key))
             out["runs"] = max(1, min(8, int(out.get("runs") or 1)))
             out["type"] = "singing" if out.get("type") == "singing" else "story"
-            if out["type"] == "singing":
-                out["end_image"] = None                 # the lip sync engine only takes a start image
             out["video_model"] = out.get("video_model") if out.get("video_model") in workflows.VIDEO_MODELS else ""
+            if not workflows.takes_end_shot(out):
+                out["end_image"] = None                 # InfiniteTalk only takes a start image
             out["sound"] = "made" if out.get("sound") == "made" else ""
             segments.append(out)
         current["segments"] = segments
@@ -1029,7 +1029,7 @@ def resolve_begin(project, seg):
         return None, None
     prev = project["segments"][index - 1]
     name = prev.get("name") or f"segment {index}"
-    if prev.get("type") != "singing" and prev.get("end_image"):
+    if workflows.takes_end_shot(prev) and prev.get("end_image"):
         return prev["end_image"], None
     picked = next((r for r in prev.get("results", []) if r.get("id") == prev.get("chosen") and r.get("status") == "done"), None)
     if not picked:
@@ -1505,8 +1505,8 @@ def assist_shot_images(pid, targets):
         threading.Thread(target=assist.unload, daemon=True).start()
         made = []
         for key, seg, slot, shot, label in plan:
-            if seg and slot == "end_image" and seg.get("type") == "singing":
-                continue                    # singing clips have no end shot
+            if seg and slot == "end_image" and not workflows.takes_end_shot(seg):
+                continue                    # InfiniteTalk singing clips have no end shot
             if targets is None and shot.get("locked"):
                 continue                    # locked pictures are kept when everything else is regenerated
             if not seg or not (shot.get("text") or "").strip() or (targets is not None and key not in targets) or (seg["id"], slot) in busy:
