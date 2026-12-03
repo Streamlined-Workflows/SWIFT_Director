@@ -116,8 +116,29 @@ class GraphTests(unittest.TestCase):
         h3 = dict(SEG, video_model="h3")
         self.assertEqual(workflows.engine(h3), "MiniMax H3")
         self.assertEqual(workflows.engine(dict(h3, video_model="h3_fast", end_image="e.png")), "MiniMax H3 fast to end shot")
-        self.assertEqual(workflows.engine(dict(h3, type="singing")), "singing")              # the mouth still follows the song
-        self.assertNotIn("MiniMaxH3ImageToVideo", kinds(workflows.build(dict(h3, type="singing"), SONG, 1)))
+        self.assertEqual(workflows.engine(dict(h3, type="singing", end_image="e.png")), "MiniMax H3 singing")
+        self.assertEqual(workflows.engine(dict(SEG, type="singing")), "singing")             # InfiniteTalk unless H3 is chosen
+        self.assertNotIn("MiniMaxH3ImageToVideo", kinds(workflows.build(dict(SEG, type="singing"), SONG, 1)))
+
+    def test_h3_singing_is_given_its_part_of_the_song_on_every_pass(self):
+        sing = dict(SEG, type="singing", video_model="h3", end_image="e.png", sound="made", drive_audio="voice.mp3")
+        g = workflows.build(sing, "song.wav", 7)
+        self.assertTrue(linked(g))
+        guide = next(n for n in g.values() if n["class_type"] == "MiniMaxH3AddGuide")["inputs"]
+        self.assertEqual(guide["frame_idx"], 0)
+        self.assertTrue({"audio", "audio_vae", "positive", "latent"} <= set(guide))
+        part = g[guide["audio"][0]]["inputs"]
+        self.assertEqual((part["start_index"], g[part["audio"][0]]["inputs"]["audio"]), (10.0, "voice.mp3"))   # the voice drives it
+        self.assertEqual(g[next(n for n in g.values() if n["class_type"] == "BasicGuider")["inputs"]["conditioning"][0]]["class_type"], "MiniMaxH3AddGuide")
+        self.assertEqual({n["inputs"]["audio"] for n in g.values() if n["class_type"] == "LoadAudio"}, {"voice.mp3", "song.wav"})   # the clip carries the song
+        self.assertNotIn("VAEDecodeAudio", kinds(g))
+        self.assertFalse(any("last_frame" in n["inputs"] for n in g.values()))               # singing has no end shot
+        long = workflows.build(dict(sing, end=SEG["start"] + 20, drive_audio=None), "song.wav", 7)
+        starts = [long[n["inputs"]["audio"][0]]["inputs"]["start_index"] for n in long.values() if n["class_type"] == "MiniMaxH3AddGuide"]
+        self.assertEqual(len(starts), 2)
+        self.assertAlmostEqual(starts[1], 10.0 + 361 / 24)                                   # the second pass opens on frame 361
+        with self.assertRaises(ValueError):
+            workflows.build(sing, None, 7)
 
     def test_the_h3_graph_follows_the_template_and_starts_from_the_begin_shot(self):
         g = workflows.build(dict(SEG, video_model="h3", end_image="e.png"), SONG, 7, width=832, height=480, prefix="storyboard/x/clip")

@@ -1047,7 +1047,14 @@ def queue_clip(project, seg, begin, rid):
     seed = random.randint(1, 2**31 - 1)
     settings = project.get("settings", {})
     prefix = f"storyboard/{project['id']}/{workflows.safe_name(seg.get('name'))}_{rid}"
-    graph = workflows.build(dict(seg, begin_image=begin), (project.get("song") or {}).get("filename"), seed,
+    drive = None
+    if workflows.uses_h3(seg) and seg.get("type") == "singing":          # H3 follows the voice alone when the song has been separated
+        try:
+            voice = assist_vocals(project["id"])
+            drive = comfy_upload(f"voice_{project['id']}.mp3", voice) if voice else None
+        except (ValueError, OSError):
+            drive = None
+    graph = workflows.build(dict(seg, begin_image=begin, drive_audio=drive), (project.get("song") or {}).get("filename"), seed,
                             width=int(settings.get("width", 832)), height=int(settings.get("height", 480)), prefix=prefix)
     reply = comfy_json("/prompt", {"prompt": graph, "client_id": "storyboard"})
     if reply.get("_http_error") or reply.get("node_errors") or not reply.get("prompt_id"):
@@ -1056,7 +1063,8 @@ def queue_clip(project, seg, begin, rid):
             raise ValueError("A model file this shot needs is not on the server yet. " + detail[:400])
         raise ValueError("ComfyUI rejected the job: " + detail[:600])
     return {"prompt_id": reply["prompt_id"], "seed": seed, "status": "queued", "created": time.time(),
-            "engine": workflows.engine(seg), "prompt": seg.get("prompt", ""), "begin": begin, **workflows.plan(seg)}
+            "engine": workflows.engine(seg), "prompt": seg.get("prompt", ""), "begin": begin,
+            **({"follows": "voice" if drive else "song"} if workflows.uses_h3(seg) and seg.get("type") == "singing" else {}), **workflows.plan(seg)}
 
 
 def release_waiting(project):

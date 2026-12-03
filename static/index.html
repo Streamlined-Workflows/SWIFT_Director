@@ -1257,7 +1257,7 @@ function renderSegments() {
   const wrap = $('segments'); wrap.innerHTML = P.segments.length ? '' : '<span class="hint">Choose a song and fill it with segments, or add a segment.</span>';
   P.segments.forEach((seg, i) => {
     const len = seg.end - seg.start, past = !!P.song?.duration && seg.end > P.song.duration + 0.05, begin = beginOf(i);
-    const h3 = seg.type !== 'singing' && (seg.video_model || '').startsWith('h3');
+    const sing = seg.type === 'singing', h3 = (seg.video_model || '').startsWith('h3');
     const el = document.createElement('div'); el.className = 'seg'; el.dataset.id = seg.id;
     el.innerHTML = `
       <div class="seg-head">
@@ -1267,17 +1267,18 @@ function renderSegments() {
         <div><label>Length: <b class="lenval">${len.toFixed(1)} s</b></label><input class="len" type="range" min="5" max="15" step="0.1" value="${len}">
           <div class="times ${past ? 'warn' : 'hint'}">${fmt(seg.start)} → ${fmt(seg.end)}${past ? ' · past the end of the song' : ''}</div></div>
         <div><label>Shot type</label><div class="toggle"><button class="t-story ${seg.type !== 'singing' ? 'on' : ''}">Story</button><button class="t-sing ${seg.type === 'singing' ? 'on' : ''}">Singing</button></div></div>
-        ${seg.type !== 'singing' ? `<div><label>Video model</label><select class="vmodel">
-          <option value="">Wan (picture only)</option><option value="h3"${seg.video_model === 'h3' ? ' selected' : ''}>MiniMax H3 (picture and sound)</option>
-          <option value="h3_fast"${seg.video_model === 'h3_fast' ? ' selected' : ''}>MiniMax H3 fast (8 steps)</option></select></div>` : ''}
+        <div><label>Video model</label><select class="vmodel">
+          <option value="">${sing ? 'Wan InfiniteTalk (lip sync)' : 'Wan (picture only)'}</option><option value="h3"${seg.video_model === 'h3' ? ' selected' : ''}>${sing ? 'MiniMax H3 (follows the song)' : 'MiniMax H3 (picture and sound)'}</option>
+          <option value="h3_fast"${seg.video_model === 'h3_fast' ? ' selected' : ''}>MiniMax H3 fast (8 steps)</option></select></div>
         <button class="play">▶ Play</button>
         <button class="ghost delseg" title="Delete segment">✕</button>
       </div>
       <div class="seg-body">
         <div class="b"></div><div class="e"></div>
         <div class="promptcol">
-          <label>Video prompt</label><textarea class="prompt" placeholder="${h3 ? 'What happens in this shot: action, camera move, mood. Then the sound: effects, and any line spoken, in quotes' : 'What happens in this shot: action, camera move, mood'}">${esc(seg.prompt)}</textarea>
-          ${h3 ? `<label class="hint" style="display:inline-flex;gap:6px;align-items:center;margin:8px 0 0;cursor:pointer"><input type="checkbox" class="madesound" ${seg.sound === 'made' && len <= 15.05 ? 'checked' : ''} ${len > 15.05 ? 'disabled' : ''}> Keep the sound H3 makes, in place of the song</label>
+          <label>Video prompt</label><textarea class="prompt" placeholder="${h3 && !sing ? 'What happens in this shot: action, camera move, mood. Then the sound: effects, and any line spoken, in quotes' : 'What happens in this shot: action, camera move, mood'}">${esc(seg.prompt)}</textarea>
+          ${h3 && sing ? `<div class="hint" style="margin-top:8px">H3 is given this part of the song and makes the picture to it. It follows the voice alone when Listen to the song was run with Separate the voice first; otherwise the full mix. Say in the prompt who is singing. Internal use only: nothing made with MiniMax H3 leaves SWIFT until their written authorization arrives.</div>` : ''}
+          ${h3 && !sing ? `<label class="hint" style="display:inline-flex;gap:6px;align-items:center;margin:8px 0 0;cursor:pointer"><input type="checkbox" class="madesound" ${seg.sound === 'made' && len <= 15.05 ? 'checked' : ''} ${len > 15.05 ? 'disabled' : ''}> Keep the sound H3 makes, in place of the song</label>
           <div class="hint">${len > 15.05 ? 'Over 15 seconds H3 renders in more than one pass, so the clip carries the song.' : 'Unticked, the clip carries this part of the song, as Wan clips do.'} Internal use only: nothing made with MiniMax H3 leaves SWIFT until their written authorization arrives.</div>` : ''}
           <div class="row" style="margin-top:8px">
             <div><label>Runs</label><input class="num runs" type="number" min="1" max="8" value="${seg.runs}"></div>

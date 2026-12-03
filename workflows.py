@@ -5,9 +5,9 @@ Two engines, both verified on the render server on 2026-11-21:
   singing - Wan 2.1 InfiniteTalk (25 fps), audio-driven, chained with motion-frame overlap
 
 A third, chosen per segment, added on 2026-12-02:
-  MiniMax H3 - picture and sound in one pass (24 fps), up to about 15 s a pass. Its text-to-video template ran on the
-               render server that day; the graph here adds a begin shot (and an end shot) to that same wiring, and that
-               image-led form has not been run on the server yet.
+  MiniMax H3 - picture and sound in one pass (24 fps), up to about 15 s a pass. Story clips from a begin shot ran on the
+               render server on 2026-12-03, at 20 steps and at 8. Singing clips, which anchor the song as an audio guide,
+               have not been run there yet.
 """
 import math
 import re
@@ -288,8 +288,7 @@ def build_fix(image, mask, prompt, seed=1, width=1248, height=720, prefix="story
 
 
 def uses_h3(seg):
-    """Singing always stays on InfiniteTalk: H3 here is not given the song to follow."""
-    return seg.get("type") != "singing" and str(seg.get("video_model") or "").startswith("h3")
+    return str(seg.get("video_model") or "").startswith("h3")
 
 
 def h3_snap(frames):
@@ -308,16 +307,23 @@ def h3_plan(duration):
 
 def keeps_made_sound(seg):
     """Whether the clip carries the sound H3 made, in place of the song. Only a single pass has one unbroken sound track."""
-    return uses_h3(seg) and seg.get("sound") == "made" and h3_plan(float(seg["end"]) - float(seg["start"]))[1] == 1
+    return uses_h3(seg) and seg.get("type") != "singing" and seg.get("sound") == "made" and h3_plan(float(seg["end"]) - float(seg["start"]))[1] == 1
 
 
 def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     """Story segment on MiniMax H3. The wiring is ComfyUI's video_minimax_h3_t2v template as exported from the render
-    server on 2026-12-02, with the begin shot connected as first_frame and an end shot, when there is one, as last_frame."""
+    server on 2026-12-02, with the begin shot connected as first_frame and an end shot, when there is one, as last_frame.
+
+    A Singing segment also anchors its part of the song at frame 0 of every pass with MiniMaxH3AddGuide, so the picture is
+    made to that sound. The voice alone (seg["drive_audio"], when the song has been separated) is what it follows; the clip
+    itself carries the full song. Following ComfyUI's guide for the node; not yet confirmed to hold a mouth to sung words."""
     duration = float(seg["end"]) - float(seg["start"])
     total, passes = h3_plan(duration)
     width, height = max(256, round(width / 32) * 32), max(256, round(height / 32) * 32)
     fast = seg.get("video_model") == "h3_fast"
+    singing = seg.get("type") == "singing"
+    if singing and not song:
+        raise ValueError("A singing segment needs a song loaded.")
     g = Graph()
     model = g.out(g.add("UNETLoader", unet_name=MODELS["h3_unet"], weight_dtype="default"))
     if fast:
@@ -328,7 +334,9 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     sigmas = g.add("BasicScheduler", scheduler="simple", steps=H3_FAST_STEPS if fast else H3_STEPS, denoise=1, model=model)
     fit = lambda link: g.out(g.add("ImageScale", image=link, upscale_method="lanczos", width=width, height=height, crop="center"))
     start_link = fit(g.out(g.add("LoadImage", image=seg["begin_image"])))
-    end_link = fit(g.out(g.add("LoadImage", image=seg["end_image"]))) if seg.get("end_image") else None
+    end_link = fit(g.out(g.add("LoadImage", image=seg["end_image"]))) if seg.get("end_image") and not singing else None
+    audio_vae = g.out(g.add("VAELoader", vae_name=MODELS["h3_audio_vae"])) if singing or keeps_made_sound(seg) else None
+    heard = g.out(g.add("LoadAudio", audio=seg.get("drive_audio") or song)) if singing else None
 
     acc, left, made = None, total, None
     for i in range(passes):
@@ -338,7 +346,13 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
         if end_link and i == passes - 1:
             inputs["last_frame"] = end_link
         i2v = g.add("MiniMaxH3ImageToVideo", **inputs)
-        guider = g.add("BasicGuider", model=model, conditioning=g.out(i2v, 0))
+        positive = g.out(i2v, 0)
+        if singing:                                      # this pass's stretch of the song, starting on its first frame
+            begins = float(seg["start"]) + max(0, total - left - (1 if i else 0)) / H3_FPS
+            part = g.add("TrimAudioDuration", audio=heard, start_index=begins, duration=length / H3_FPS)
+            positive = g.out(g.add("MiniMaxH3AddGuide", positive=positive, latent=g.out(i2v, 1), frame_idx=0,
+                                   audio_vae=audio_vae, audio=g.out(part)))
+        guider = g.add("BasicGuider", model=model, conditioning=positive)
         noise = g.add("RandomNoise", noise_seed=seed + i)
         samp = g.add("SamplerCustomAdvanced", noise=g.out(noise), guider=g.out(guider), sampler=g.out(sampler),
                      sigmas=g.out(sigmas), latent_image=g.out(i2v, 1))
@@ -353,9 +367,8 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
             start_link = g.out(g.add("ImageFromBatch", image=g.out(dec), batch_index=length - 1, length=1))
 
     if keeps_made_sound(seg):
-        audio_vae = g.add("VAELoader", vae_name=MODELS["h3_audio_vae"])
-        heard = g.add("VAEDecodeAudio", samples=made, vae=g.out(audio_vae))
-        audio = g.out(g.add("TrimAudioDuration", audio=g.out(heard), start_index=0.0, duration=total / H3_FPS))
+        own = g.add("VAEDecodeAudio", samples=made, vae=audio_vae)
+        audio = g.out(g.add("TrimAudioDuration", audio=g.out(own), start_index=0.0, duration=total / H3_FPS))
     else:
         audio = _segment_audio(g, song, seg["start"], duration)
     _save(g, acc, total, H3_FPS, audio, prefix)
@@ -364,10 +377,11 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
 
 def engine(seg):
     """Which engine renders this segment."""
+    if uses_h3(seg):
+        kind = " singing" if seg.get("type") == "singing" else (" to end shot" if seg.get("end_image") else "")
+        return "MiniMax H3" + (" fast" if seg.get("video_model") == "h3_fast" else "") + kind
     if seg.get("type") == "singing":
         return "singing"
-    if uses_h3(seg):
-        return "MiniMax H3" + (" fast" if seg.get("video_model") == "h3_fast" else "") + (" to end shot" if seg.get("end_image") else "")
     return "story to end shot" if seg.get("end_image") else "story"       # singing clips never have an end shot
 
 
@@ -419,10 +433,10 @@ def build_singing(seg, song, seed, width=832, height=480, prefix="storyboard/cli
 def plan(seg):
     """How much work a segment is: passes and sampler steps per pass (used for progress bars)."""
     duration = float(seg["end"]) - float(seg["start"])
-    if seg.get("type") == "singing":
-        return {"passes": singing_plan(duration)[1], "steps": SING_STEPS}
     if uses_h3(seg):
         return {"passes": h3_plan(duration)[1], "steps": H3_FAST_STEPS if seg.get("video_model") == "h3_fast" else H3_STEPS}
+    if seg.get("type") == "singing":
+        return {"passes": singing_plan(duration)[1], "steps": SING_STEPS}
     if seg.get("end_image"):                      # two 2-step samplers per pass
         return {"passes": story_plan(duration)[1] * 2, "steps": 2}
     return {"passes": story_plan(duration)[1], "steps": STORY_STEPS}
@@ -434,10 +448,10 @@ def build(seg, song, seed, **kw):
     if float(seg["end"]) <= float(seg["start"]):
         raise ValueError("Segment end must be after its start.")
     kind = engine(seg)
-    if kind == "singing":
-        return build_singing(dict(seg, end_image=None), song, seed, **kw)
     if uses_h3(seg):
         return build_h3(seg, song, seed, **kw)
+    if kind == "singing":
+        return build_singing(dict(seg, end_image=None), song, seed, **kw)
     if kind == "story to end shot":
         return build_story_to_end(seg, song, seed, **kw)
     return build_story(seg, song, seed, **kw)
