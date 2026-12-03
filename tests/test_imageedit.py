@@ -68,6 +68,53 @@ class Remaster(unittest.TestCase):
             imageedit.clean_remaster({"image": "photo.png", "model": "flux3_klein", "painted": True, "prompt": "x", "width": 10, "height": 10}, set())
 
 
+class Change(unittest.TestCase):
+    """Remaster with the painted area as the part to change: describe what goes there, or say what to remove."""
+    def settings(self, **more):
+        ask = {"image": "photo.png", "model": "flux3_klein", "paint": "change", "intent": "remove", "painted": True, "subject": True,
+               "box": [100, 600, 900, 800], "feather": 8, "prompt": "the background actor", "width": 1248, "height": 720, **more}
+        return imageedit.clean_remaster(ask, {"flux3_klein", "flux2_dev"})
+
+    def test_klein_is_told_where_with_a_bounding_box_and_only_the_painting_is_replaced(self):
+        s = self.settings()
+        self.assertFalse(s["subject"])                                              # keeping the subject does not apply here
+        g = imageedit.build_remaster(s, "paint.png", seed=4)
+        k = by_kind(g)
+        self.assertTrue(linked(g))
+        picture = k["LoadImage"][0][0]
+        paste = k["ImageCompositeMasked"][0][1]
+        self.assertEqual(paste["destination"], [picture, 0])                        # the original underneath ...
+        self.assertEqual(paste["source"], [k["ImageScale"][-1][0], 0])              # ... the model's picture on top, only where painted
+        self.assertEqual(k["GrowMask"][0][1]["mask"], [k["ImageToMask"][0][0], 0])
+        self.assertNotIn("RemoveBackground", k)
+        text = k["CLIPTextEncode"][0][1]["text"]
+        self.assertIn("the background actor in <obj_1> removed completely", text)
+        self.assertTrue(text.endswith('[{"id": "obj_1", "bbox": [100, 600, 900, 800], "desc": "where the background actor was: only background now"}]'))
+        self.assertEqual(k["KSampler"][0][1]["latent_image"], [k["EmptyFlux2LatentImage"][0][0], 0])
+
+    def test_describing_what_goes_there(self):
+        text = by_kind(imageedit.build_remaster(self.settings(intent="describe", prompt="a stack of cargo crates"), "paint.png"))["CLIPTextEncode"][0][1]["text"]
+        self.assertIn("<obj_1> showing a stack of cargo crates", text)
+        self.assertIn('"desc": "a stack of cargo crates"', text)
+
+    def test_flux2_repaints_only_inside_the_painting(self):
+        k = by_kind(imageedit.build_remaster(self.settings(model="flux2_dev"), "paint.png"))
+        self.assertIn("SetLatentNoiseMask", k)
+        self.assertNotIn("obj_1", k["CLIPTextEncode"][0][1]["text"])
+
+    def test_a_hard_cut_uses_the_painting_as_it_is(self):
+        k = by_kind(imageedit.build_remaster(self.settings(feather=0), "paint.png"))
+        self.assertNotIn("ImageBlur", k)
+        self.assertEqual(k["ImageCompositeMasked"][0][1]["mask"], [k["ImageToMask"][0][0], 0])
+
+    def test_change_needs_a_painting_a_box_and_words(self):
+        for bad in ({"painted": False}, {"box": None}, {"box": [500, 500, 500, 600]}, {"prompt": ""}, {"intent": "explode"}, {"paint": "melt"}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.settings(**bad)
+        self.assertEqual(self.settings(box=[-5, 0, 2000, 1000.4])["box"], [0, 0, 1000, 1000])
+        self.assertTrue(imageedit.label("remaster", self.settings(), "Pic").startswith("Removed the background actor"))
+
+
 class Upscale(unittest.TestCase):
     def test_a_model_redraws_and_the_result_is_sized_exactly(self):
         s = imageedit.clean_upscale({"image": "photo.png", "factor": 2, "model": "RealESRGAN_x4plus.safetensors", "width": 1248, "height": 720},

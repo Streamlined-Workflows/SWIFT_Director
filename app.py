@@ -1222,7 +1222,8 @@ def image_remaster(pid, payload):
         return {"job": queue_still(project, settings["prompt"], [], "remaster", graph=graph, missing="A model file Remaster needs is not on the server yet. ",
                                    kind="remaster", source=settings["image"], label=imageedit.label("remaster", settings, payload.get("label")),
                                    steps=removal.BY_MODEL[settings["model"]]["steps"],
-                                   remaster={k: settings[k] for k in ("model", "subject", "painted", "feather", "prompt", "keep", "width", "height")})}
+                                   remaster={k: settings[k] for k in ("model", "paint", "intent", "box", "subject", "painted", "feather",
+                                                                      "prompt", "keep", "width", "height")})}
 
 
 def image_upscale(pid, payload):

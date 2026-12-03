@@ -118,7 +118,16 @@ One tab, four tools, chosen with the buttons at the top: **Asset Removal**, **Re
 
 ### Remaster
 
-Keep what you paint and redraw the rest. Paint over everything to keep on the picture (Paint and Erase, a brush size, Clear), and/or tick **Also keep the subject**, which has BiRefNet find it. Describe **the new picture**: what everything you did not mark becomes. **Name what you kept** is optional and helps the model. The model (FLUX 3 Image Klein by default, or FLUX.2 [dev]) is given the whole picture and the description and draws a new frame; the kept areas are then pasted back from the original through the mask, softened by **Edge softness** (0 is a hard cut). Kept areas come back exactly as they were. Pictures over about 4 megapixels come back at 4 megapixels.
+Paint over part of the picture (Paint and Erase, a brush size, Clear), then choose what **the painted area** is:
+
+- **Change it** (the default; the paint shows orange). Only the painted area is replaced; nothing else changes. The prompt works two ways:
+  - **Describe what goes there**: say what the painted area should show, such as a stack of cargo crates.
+  - **Remove**: say what to take out, such as the background actor. It is removed and the background behind it is continued.
+
+  FLUX 3 Image Klein is told where the painting is with a bounding box in its prompt, written as ComfyUI's `Flux3LayoutPrompt` writes it (`[ymin, xmin, ymax, xmax]` on a 0-1000 grid, cited as `<obj_1>`), edits the whole frame by instruction, and its result is pasted back only through the painting. FLUX.2 [dev] has no bounding boxes, so it repaints only inside the painting, as Fix an area does.
+- **Keep it** (the paint shows green). Everything else is redrawn and the painted area comes back exactly. Tick **Also keep the subject** to have BiRefNet add the subject to what is kept. Describe **the new picture**: what everything you did not paint becomes. **Name what you kept** is optional and helps the model.
+
+**Edge softness** sets how gently the changed or kept area blends in (0 is a hard cut). Pictures over about 4 megapixels come back at 4 megapixels.
 
 ### Upscale
 

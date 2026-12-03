@@ -574,21 +574,27 @@
           </div>
           <!-- Remaster -->
           <div id="iePane-remaster" hidden>
-            <label>What to keep</label>
-            <div class="hint" style="margin-bottom:8px">Paint over everything to keep, on the picture to the left. It comes back exactly as it is; everything else is redrawn.</div>
-            <label class="hint" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;margin:0 0 4px"><input type="checkbox" id="rsSubject"> Also keep the subject (found automatically by BiRefNet)</label>
-            <div id="rsSubjectWhy" class="warn"></div>
-            <label for="rsKeep" style="margin-top:10px">Name what you kept (optional)</label>
-            <input id="rsKeep" maxlength="300" placeholder="For example: the pilot and her helmet" style="width:100%">
-            <label for="rsPrompt" style="margin-top:10px">The new picture</label>
-            <textarea id="rsPrompt" rows="3" maxlength="1200" placeholder="What everything you did not mark becomes. For example: the same pilot standing on a rain-soaked landing pad at night, neon signs behind her"></textarea>
+            <label>The painted area</label>
+            <div class="toggle" id="rsPaintMode"><button type="button" data-v="change">Change it</button><button type="button" data-v="keep">Keep it</button></div>
+            <div id="rsPaintAbout" class="hint" style="margin:8px 0"></div>
+            <div id="rsChange">
+              <div class="toggle" id="rsIntent"><button type="button" data-v="describe">Describe what goes there</button><button type="button" data-v="remove">Remove</button></div>
+            </div>
+            <div id="rsKeepBox">
+              <label class="hint" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;margin:0 0 4px"><input type="checkbox" id="rsSubject"> Also keep the subject (found automatically by BiRefNet)</label>
+              <div id="rsSubjectWhy" class="warn"></div>
+              <label for="rsKeep" style="margin-top:10px">Name what you kept (optional)</label>
+              <input id="rsKeep" maxlength="300" placeholder="For example: the pilot and her helmet" style="width:100%">
+            </div>
+            <label for="rsPrompt" style="margin-top:10px" id="rsPromptLabel">The new picture</label>
+            <textarea id="rsPrompt" rows="3" maxlength="1200"></textarea>
             <label for="rsModel" style="margin-top:10px">Model</label>
             <select id="rsModel"></select>
             <div id="rsModelWhy" class="warn" style="margin-top:8px"></div>
             <div id="rsModelNote" class="hint" style="margin:8px 0 12px"></div>
             <label for="rsFeather">Edge softness: <b id="rsFeatherVal"></b></label>
             <input type="range" id="rsFeather" step="1">
-            <div class="hint">How gently the kept areas blend into the new picture. 0 is a hard cut.</div>
+            <div class="hint" id="rsFeatherAbout">How gently the kept areas blend into the new picture. 0 is a hard cut.</div>
             <div class="row" style="margin-top:12px"><button id="rsGo" class="primary" type="button">Remaster</button><span id="rsGoNote" class="hint"></span></div>
           </div>
           <!-- Upscale -->
@@ -1568,13 +1574,13 @@ $('edGo').onclick = async () => {
 /* One picture is worked on at a time and shared by the four tools; every result goes to the project's library. */
 const IE = { tool: 'removal', info: null, img: null };
 const RM = { info: null, image: '', label: '', size: null, output: 'subject', model: '', grow: null };
-const RS = { model: '', feather: null, erase: false, brush: 5, painted: false, subject: false, canvas: null, drawing: false, last: null };
+const RS = { model: '', feather: null, erase: false, brush: 5, painted: false, subject: false, canvas: null, drawing: false, last: null, paint: 'change', intent: 'describe' };
 const UP = { factor: 2, model: undefined };
 const FXL = { layers: [], pics: {}, raf: 0 };
 const IE_TOOLS = [['removal', 'Asset Removal'], ['remaster', 'Remaster'], ['upscale', 'Upscale'], ['effects', 'Effects']];
 const IE_ABOUT = {
   removal: 'Split a picture in two: the subject on its own, or the background with the subject taken out and repaired. The picture you start from is never changed; each result is a new picture in this project.',
-  remaster: 'Keep what you paint and redraw everything else. The kept areas come back exactly as they are; an image model makes the rest as you describe it.',
+  remaster: 'Paint over part of the picture. Change it: describe what goes there, or what to remove, and only that area is replaced. Keep it: everything else is redrawn and the painted area comes back exactly.',
   upscale: 'Make a larger copy of the picture, with an upscaling model that adds detail, or as a plain resize.',
   effects: 'Lay effects over the picture as layers: a frame, light glare, a vignette and more. Save the finished picture, or only the effect layer on a transparent background.',
 };
@@ -1669,7 +1675,7 @@ function renderRemoval() {
 function rsCanvas() {
   if (!RS.canvas || RS.canvas.width !== RM.size.w || RS.canvas.height !== RM.size.h) {
     RS.canvas = Object.assign(document.createElement('canvas'), { width: RM.size.w, height: RM.size.h });
-    RS.canvas.style.opacity = '0.5'; RS.canvas.title = 'Paint over what to keep'; RS.painted = false;
+    RS.canvas.style.opacity = '0.5'; RS.painted = false;
     const at = ev => { const r = RS.canvas.getBoundingClientRect(); return [(ev.clientX - r.left) * RS.canvas.width / r.width, (ev.clientY - r.top) * RS.canvas.height / r.height]; };
     const stroke = (from, to) => {
       const c = RS.canvas.getContext('2d');
@@ -1685,7 +1691,17 @@ function rsCanvas() {
   }
   return RS.canvas;
 }
-/* White where to keep, black elsewhere, at the picture's own size. */
+/* The painted area's bounding box on FLUX 3 Image Klein's 0-1000 grid, [ymin, xmin, ymax, xmax], read from a small copy. */
+function rsBox() {
+  const c = RS.canvas, s = Math.min(1, 512 / Math.max(c.width, c.height)), w = Math.max(1, Math.round(c.width * s)), h = Math.max(1, Math.round(c.height * s));
+  const t = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = t.getContext('2d'); x.drawImage(c, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (d[(y * w + i) * 4 + 3] > 8) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return null;
+  const g = (v, n) => Math.round(Math.max(0, Math.min(1, v / n)) * 1000);
+  return [g(y0, h), g(x0, w), g(y1 + 1, h), g(x1 + 1, w)];
+}
+/* White where painted, black elsewhere, at the picture's own size. */
 function rsMask() {
   const w = RS.canvas.width, h = RS.canvas.height;
   const tint = Object.assign(document.createElement('canvas'), { width: w, height: h }), t = tint.getContext('2d');
@@ -1694,8 +1710,23 @@ function rsMask() {
   o.fillStyle = '#000'; o.fillRect(0, 0, w, h); o.drawImage(tint, 0, 0);
   return out.toDataURL('image/png');
 }
+const RS_PROMPT = {
+  describe: ['What goes in the painted area', 'For example: a stack of cargo crates with hazard stripes'],
+  remove: ['What to remove from the painted area', 'For example: the background actor'],
+  keep: ['The new picture', 'What everything you did not paint becomes. For example: the same pilot on a rain-soaked landing pad at night, neon signs behind her'],
+};
 function renderRemaster() {
-  const info = RM.info || { birefnet: { ready: false, why: '' } }, f = (IE.info || {}).feather || [0, 32, 8];
+  const info = RM.info || { birefnet: { ready: false, why: '' } }, f = (IE.info || {}).feather || [0, 32, 8], change = RS.paint === 'change';
+  $('rsPaintMode').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === RS.paint); b.onclick = () => { RS.paint = b.dataset.v; renderRemaster(); }; });
+  $('rsIntent').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === RS.intent); b.onclick = () => { RS.intent = b.dataset.v; renderRemaster(); }; });
+  $('rsPaintAbout').textContent = change ? (RS.intent === 'remove' ? 'Paint over what to take out. It is removed and the background behind it is continued; nothing else changes.'
+    : 'Paint over the area to change, and describe what goes there. Nothing outside the painting changes.')
+    : 'Paint over everything to keep. It comes back exactly as it is; everything else is redrawn.';
+  $('rsChange').style.display = change ? '' : 'none'; $('rsKeepBox').style.display = change ? 'none' : '';
+  const [label, hint] = RS_PROMPT[change ? RS.intent : 'keep']; $('rsPromptLabel').textContent = label; $('rsPrompt').placeholder = hint;
+  $('rsFeatherAbout').textContent = change ? 'How gently the changed area blends into the rest. 0 is a hard cut.' : 'How gently the kept areas blend into the new picture. 0 is a hard cut.';
+  if (RS.canvas) { RS.canvas.style.filter = change ? 'hue-rotate(-120deg) saturate(1.6)' : ''; RS.canvas.title = change ? 'Paint over what to change' : 'Paint over what to keep'; }
+  $('rsGo').textContent = change ? (RS.intent === 'remove' ? 'Remove it' : 'Change it') : 'Remaster';
   const { id, model } = modelChoice($('rsModel'), $('rsModelWhy'), $('rsModelNote'), RS.model); RS.model = id;
   if (RS.feather === null) RS.feather = f[2];
   Object.assign($('rsFeather'), { min: f[0], max: f[1] }); $('rsFeather').value = RS.feather; $('rsFeatherVal').textContent = RS.feather + ' px';
@@ -1703,9 +1734,10 @@ function renderRemaster() {
   $('rsSubjectWhy').textContent = RS.subject && !info.birefnet.ready ? info.birefnet.why : '';
   $('rsBrush').value = RS.brush; $('rsBrushVal').textContent = RS.brush + '%';
   $('rsPaint').classList.toggle('on', !RS.erase); $('rsErase').classList.toggle('on', RS.erase);
-  const marked = RS.painted || RS.subject, worded = !!$('rsPrompt').value.trim();
-  const why = !RM.image ? 'Add a picture first.' : !RM.size ? '' : !marked ? 'Paint over what to keep, or tick Keep the subject.'
-    : !worded ? 'Describe the new picture.' : model && !model.ready ? model.why : RS.subject && !info.birefnet.ready ? info.birefnet.why : '';
+  const marked = RS.painted || (!change && RS.subject), worded = !!$('rsPrompt').value.trim();
+  const why = !RM.image ? 'Add a picture first.' : !RM.size ? '' : !marked ? (change ? 'Paint over what to change.' : 'Paint over what to keep, or tick Keep the subject.')
+    : !worded ? (change ? (RS.intent === 'remove' ? 'Say what to remove.' : 'Describe what goes there.') : 'Describe the new picture.')
+    : model && !model.ready ? model.why : !change && RS.subject && !info.birefnet.ready ? info.birefnet.why : '';
   $('rsGo').disabled = !!why; $('rsGoNote').textContent = why;
 }
 $('rsPaint').onclick = () => { RS.erase = false; renderRemaster(); };
@@ -1720,10 +1752,12 @@ $('rsGo').onclick = async () => {
   if (!RM.image || !RM.size) return;
   $('rsGo').disabled = true;
   try {
-    const { job } = await post('/api/image/remaster', { project: PID, image: RM.image, label: RM.label, model: RS.model, subject: RS.subject,
-      painted: RS.painted, mask: RS.painted ? rsMask() : '', feather: RS.feather, prompt: $('rsPrompt').value, keep: $('rsKeep').value,
-      width: RM.size.w, height: RM.size.h });
-    P.image_jobs = [...(P.image_jobs || []), job]; toast('Remaster queued.'); poll(true);
+    const change = RS.paint === 'change', box = RS.painted ? rsBox() : null;
+    if (change && !box) throw new Error('Paint over what to change first.');
+    const { job } = await post('/api/image/remaster', { project: PID, image: RM.image, label: RM.label, model: RS.model, paint: RS.paint, intent: RS.intent,
+      box, subject: !change && RS.subject, painted: RS.painted, mask: RS.painted ? rsMask() : '', feather: RS.feather, prompt: $('rsPrompt').value,
+      keep: change ? '' : $('rsKeep').value, width: RM.size.w, height: RM.size.h });
+    P.image_jobs = [...(P.image_jobs || []), job]; toast(change ? (RS.intent === 'remove' ? 'Removal queued.' : 'Change queued.') : 'Remaster queued.'); poll(true);
   } catch (e) { toast(e.message); }
   renderImageEditor();
 };
