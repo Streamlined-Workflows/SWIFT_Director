@@ -5,9 +5,13 @@ Two things it can make from one picture. The picture it starts from is never cha
   Repaired Background - the background with the subject taken out and the hole painted in by an image model
 
 Both start from the same mask. BiRefNet looks at the picture and marks what the subject is; that mask is either used as
-the subject's transparency, or, for the background, hardened, grown a little past the subject's edge, and handed to the
-repair model as the area to repaint. The repaired area is pasted back through that same mask, so every pixel outside it
-is exactly what it was.
+the subject's transparency, or, for the background, hardened and grown a little past the subject's edge. The repair model
+is an editing model: it is given the whole picture and told to remove the subject, and redraws the frame. Only the masked
+area of its result is pasted back, through a softened copy of the mask, so every pixel away from the subject is exactly
+what it was.
+
+First tried on the render server on 2026-12-03 with the subject painted out in grey and the model told to fill the grey:
+the model, faithful to its reference, kept a grey silhouette. Removal by instruction is how these models are meant to do it.
 
 BiRefNet runs in ComfyUI's own nodes (LoadBackgroundRemovalModel, RemoveBackground; ComfyUI v0.21.0 and later). Its
 weights are MIT licensed. FLUX 3 Image Klein needs ComfyUI v0.41.0 or later; its weights are under the FLUX Kommunity
@@ -27,8 +31,8 @@ OUTPUTS = [
     {"id": "subject", "name": "Subject",
      "about": "Keeps the subject and makes everything around it transparent. The result is a PNG you can lay over any background."},
     {"id": "background", "name": "Repaired Background",
-     "about": "Takes the subject out and has an image model paint in what was behind it. Only the area the subject covered "
-              "(plus the edge you set) is repainted; the rest of the picture is kept exactly."},
+     "about": "Has an image model take the subject out and paint in what was behind it. Only the area the subject covered "
+              "(plus the edge you set) is replaced; the rest of the picture is kept exactly."},
 ]
 REPAIR_MODELS = [
     {"id": "flux3_klein", "name": "FLUX 3 Image Klein", "steps": 16,
@@ -47,7 +51,6 @@ DEFAULT_MODEL = "flux3_klein"
 GROW = (0, 64, 16)               # how far past the subject's edge the repair reaches, in pixels: least, most, default
 MAX_AREA = 4 * 1024 * 1024       # the repair works at the picture's own size up to about 4 megapixels, and scales larger ones down
 EDGE = 0.3                       # where BiRefNet's soft edge counts as subject when the hole is cut: low, so hair and soft edges go too
-GREY = 0x7F7F7F
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()\-]{0,199}\.(png|jpe?g|webp)$", re.IGNORECASE)
 
 
@@ -100,12 +103,14 @@ def clean(payload, ready_models):
 
 
 def repair_prompt(model, text):
-    """What the repair model is asked for. FLUX 3 Image Klein names its reference <ref_image_0>; FLUX.2 says image 1."""
+    """What the repair model is asked for: the finished picture, described (as these editing models are prompted), not the
+    change. FLUX 3 Image Klein names its reference <ref_image_0>; FLUX.2 says image 1."""
     ref = "<ref_image_0>" if model == "flux3_klein" else "image 1"
-    said = f" In that area: {text.rstrip('.')}." if text else ""
-    return (f"The same picture as {ref}, with the flat grey area filled in by the background that continues behind it: "
-            f"the same surfaces, lighting, shadows, perspective, texture and art style as the rest of {ref}, with no visible seam.{said} "
-            "Nothing stands in that area: no person, no character, no new object, no text.")
+    said = f" Where the subject stood: {text.rstrip('.')}." if text else ""
+    return (f"The same scene as {ref}, with its main subject removed completely. Where the subject stood, the background that was "
+            f"behind it continues: the same surfaces, lighting, perspective, texture and art style as the rest of {ref}.{said} "
+            "Nothing of the subject is left: no outline, no silhouette, no shadow, no reflection. Everything else in the picture "
+            "is exactly as it was, in the same place.")
 
 
 def label(settings, source_label):
@@ -135,10 +140,10 @@ def build_subject(image, prefix="storyboard/removal"):
 
 
 def build_background(settings, seed=1, prefix="storyboard/removal"):
-    """The background with the subject taken out and the hole repainted by the chosen model.
+    """The background with the subject taken out by the chosen editing model, pasted back only where the subject was.
 
-    The mask is made and used at the final size, so every pixel outside it comes back untouched. Only the copy the model
-    paints on is resized, to multiples of 16, and its result is sized back before it is pasted in."""
+    The mask is made and used at the final size, so every pixel away from the subject comes back untouched. Only the copy the
+    model works on is resized, to multiples of 16, and its result is sized back before it is pasted in."""
     model, W, H = BY_MODEL[settings["model"]], settings["width"], settings["height"]
     w, h = work_size(W, H)
     nodes, add = _graph()
@@ -148,12 +153,13 @@ def build_background(settings, seed=1, prefix="storyboard/removal"):
     bg = add("LoadBackgroundRemovalModel", bg_removal_name=BIREFNET)
     soft = add("RemoveBackground", bg_removal_model=bg, image=picture, resolution=BIREFNET_SIZE)
     area = add("GrowMask", mask=add("ThresholdMask", mask=soft, value=EDGE), expand=settings["grow"], tapered_corners=True)
-    # The subject is painted out in flat grey before anything is encoded, so the model never sees what it is replacing.
-    blank = add("ImageCompositeMasked", destination=picture, source=add("EmptyImage", width=W, height=H, batch_size=1, color=GREY),
-                x=0, y=0, resize_source=False, mask=area)
+    # The paste-back mask is softened so the repaired area fades into the original instead of meeting it at a hard line.
+    radius = max(2, min(31, settings["grow"] // 2 or 4))
+    seam = add("ImageToMask", image=add("ImageBlur", image=add("MaskToImage", mask=area), blur_radius=radius, sigma=min(10.0, radius / 2)),
+               channel="red")
     vae = add("VAELoader", vae_name=model["files"]["vae"])
-    encoded = add("VAEEncode", pixels=add("ImageScale", image=blank, upscale_method="lanczos", width=w, height=h, crop="disabled"), vae=vae)
-    latent = add("SetLatentNoiseMask", samples=encoded, mask=area)
+    encoded = add("VAEEncode", pixels=add("ImageScale", image=picture, upscale_method="lanczos", width=w, height=h, crop="disabled"), vae=vae)
+    latent = add("EmptyFlux2LatentImage", width=w, height=h, batch_size=1)
     prompt = repair_prompt(settings["model"], settings.get("text"))
     if settings["model"] == "flux3_klein":
         # As Comfy's FLUX 3 Image Klein (distilled) editing template: 16 steps, cfg 1, euler / simple, the picture as reference.
@@ -174,7 +180,7 @@ def build_background(settings, seed=1, prefix="storyboard/removal"):
                       sampler=add("KSamplerSelect", sampler_name="euler"), sigmas=add("Flux2Scheduler", steps=model["steps"], width=w, height=h),
                       latent_image=latent)
     made = add("ImageScale", image=add("VAEDecode", samples=sampled, vae=vae), upscale_method="lanczos", width=W, height=H, crop="disabled")
-    add("SaveImage", images=add("ImageCompositeMasked", destination=picture, source=made, x=0, y=0, resize_source=False, mask=area),
+    add("SaveImage", images=add("ImageCompositeMasked", destination=picture, source=made, x=0, y=0, resize_source=False, mask=seam),
         filename_prefix=prefix)
     return nodes
 

@@ -53,14 +53,17 @@ class Graphs(unittest.TestCase):
         self.assertEqual(sizes, [size, (1920, 1080)])                                # painted at multiples of 16, pasted back at full size
         area = k["GrowMask"][0][0]
         self.assertEqual(k["GrowMask"][0][1]["expand"], 20)
-        # the same mask cuts the hole, limits the repaint, and pastes the repair back
-        self.assertEqual(k["SetLatentNoiseMask"][0][1]["mask"], [area, 0])
-        pastes = [i for _, i in k["ImageCompositeMasked"]]
-        self.assertTrue(all(p["mask"] == [area, 0] and p["destination"] == [picture, 0] for p in pastes))
-        blank = next(n for n, i in k["ImageCompositeMasked"] if i["source"][0] == k["EmptyImage"][0][0])
-        self.assertEqual(k["ImageScale"][0][1]["image"], [blank, 0])               # the model never sees the subject
+        self.assertEqual(k["MaskToImage"][0][1]["mask"], [area, 0])                # the grown mask, softened for the paste
+        paste = k["ImageCompositeMasked"][0][1]
+        self.assertEqual((paste["destination"], paste["mask"]), ([picture, 0], [k["ImageToMask"][0][0], 0]))
+        self.assertEqual(paste["source"], [k["ImageScale"][1][0], 0])              # the model's picture, sized back
+        # the model is shown the whole picture and redraws the frame; nothing is painted out first
+        self.assertEqual(k["ImageScale"][0][1]["image"], [picture, 0])
         self.assertEqual(k["VAEEncode"][0][1]["pixels"], [k["ImageScale"][0][0], 0])
         self.assertEqual(k["ReferenceLatent"][0][1]["latent"], [k["VAEEncode"][0][0], 0])
+        self.assertEqual(k["EmptyFlux2LatentImage"][0][1]["width"], size[0])
+        self.assertFalse({"SetLatentNoiseMask", "EmptyImage"} & set(k))
+        self.assertIn("removed completely", k["CLIPTextEncode"][0][1]["text"])
         return k
 
     def test_klein_repairs_with_its_own_files_and_the_templates_sampler(self):
@@ -70,6 +73,7 @@ class Graphs(unittest.TestCase):
         self.assertEqual(k["VAELoader"][0][1]["vae_name"], "flux2-vae.safetensors")
         ks = k["KSampler"][0][1]
         self.assertEqual((ks["steps"], ks["cfg"], ks["sampler_name"], ks["scheduler"], ks["seed"], ks["denoise"]), (16, 1.0, "euler", "simple", 7, 1.0))
+        self.assertEqual(ks["latent_image"], [k["EmptyFlux2LatentImage"][0][0], 0])
         text = k["CLIPTextEncode"][0][1]["text"]
         self.assertIn("<ref_image_0>", text)
         self.assertIn("an empty seat", text)

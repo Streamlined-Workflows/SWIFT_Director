@@ -13,8 +13,8 @@ Load a song, split it into 5 to 15 second segments, give each one a begin shot, 
 On the server (the machine that runs ComfyUI):
 
 ```
-git clone https://github.com/Streamlined-Workflows/SWIFT_Director ~/SWIFT_Director
-~/SWIFT_Director/run.sh
+git clone https://github.com/Streamlined-Workflows/SWIFT_Director ~/PGX-Storyboard
+~/PGX-Storyboard/run.sh
 ```
 
 Then open `http://<server-name>.local:8190` from any computer on the same network.
@@ -24,7 +24,7 @@ It runs as a Docker container named `swift-director` that starts on boot (with `
 ## Update it
 
 ```
-~/SWIFT_Director/update.sh
+~/PGX-Storyboard/update.sh
 ```
 
 ## What each part does
@@ -121,9 +121,9 @@ A tab that splits a picture in two. Add a picture (Upload, or Apply from Library
   - **FLUX.2 [dev]**: the model the rest of SWIFT Director uses. Non-commercial: internal use only.
 - **Mask edge** (0 to 64 pixels, 16 to start) is how far past the subject's edge the repair reaches. Raise it when an outline or a shadow is left behind. **What belongs there** is optional: a few words on what should be in the hole.
 
-How it works. BiRefNet looks at the picture and makes a mask of the subject. For the Subject, that mask becomes the picture's transparency. For the Background, the mask is hardened (anything BiRefNet is 30% sure of counts, so hair and soft edges go too), grown by the mask edge, and the subject is painted out in flat grey so the repair model never sees it. The model paints only inside the mask, and its result is pasted back through the same mask, so every pixel outside it is exactly what it was. Pictures over about 4 megapixels are repaired at 4 megapixels.
+How it works. BiRefNet looks at the picture and makes a mask of the subject. For the Subject, that mask becomes the picture's transparency. For the Background, the mask is hardened (anything BiRefNet is 30% sure of counts, so hair and soft edges go too) and grown by the mask edge. The repair model is an editing model: it is given the whole picture and told to remove the main subject, and redraws the frame. Only the masked area of its result is pasted back, through a softened copy of the mask, so every pixel away from the subject is exactly what it was. Pictures over about 4 megapixels are repaired at 4 megapixels. (The first version painted the subject out in grey and asked the model to fill the grey; on the render server the model kept a grey silhouette, faithful to its reference, so it was changed to removal by instruction.)
 
-It uses ComfyUI's own nodes only: `LoadBackgroundRemovalModel` and `RemoveBackground` (ComfyUI v0.21.0 and later), `ThresholdMask`, `GrowMask`, `InvertMask`, `JoinImageWithAlpha`, `EmptyImage`, `ImageCompositeMasked`, `SetLatentNoiseMask`, `ReferenceLatent`, and the FLUX loaders and samplers. FLUX 3 Image Klein needs ComfyUI **v0.41.0 or later**; on an older ComfyUI the tab says so and offers FLUX.2 [dev] only. To update: `./comfy-update.sh check v0.47.1`, then `./comfy-update.sh apply v0.47.1`.
+It uses ComfyUI's own nodes only: `LoadBackgroundRemovalModel` and `RemoveBackground` (ComfyUI v0.21.0 and later), `ThresholdMask`, `GrowMask`, `InvertMask`, `JoinImageWithAlpha`, `MaskToImage`, `ImageBlur`, `ImageToMask`, `ImageCompositeMasked`, `EmptyFlux2LatentImage`, `ReferenceLatent`, and the FLUX loaders and samplers. FLUX 3 Image Klein needs ComfyUI **v0.41.0 or later**; on an older ComfyUI the tab says so and offers FLUX.2 [dev] only. To update: `./comfy-update.sh check v0.47.1`, then `./comfy-update.sh apply v0.47.1`.
 
 Models, all under System status, AI models, **Asset Removal** (nothing downloads until you press Download):
 
