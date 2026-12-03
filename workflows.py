@@ -51,7 +51,8 @@ H3_FPS = 24
 H3_PASS = 362            # frames per pass (15 s), the longest the model is described as making
 H3_STEPS = 20            # ComfyUI's template value
 H3_FAST_STEPS = 8        # with the 8-step turbo LoRA
-VIDEO_MODELS = ("", "h3", "h3_fast")     # a Story segment's choice; "" is Wan
+VIDEO_MODELS = ("", "h3", "h3_fast", "h3_premium")     # a segment's choice; "" is Wan
+H3_NATIVE = 1344 * 768   # the picture area H3 was trained at; Premium renders there, the others at the project's size
 NEGATIVE = "blurry, distorted, low quality, static, watermark, text"
 # How much prompt each kind of model reads. Both count tokens (word pieces), not characters; English runs at about four
 # characters a token, so the character figure is an estimate and the page says so.
@@ -319,6 +320,9 @@ def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
     itself carries the full song. Following ComfyUI's guide for the node; not yet confirmed to hold a mouth to sung words."""
     duration = float(seg["end"]) - float(seg["start"])
     total, passes = h3_plan(duration)
+    if seg.get("video_model") == "h3_premium":           # same shape as the project's pictures, at the size H3 was trained on
+        grow = math.sqrt(H3_NATIVE / (width * height))
+        width, height = width * grow, height * grow
     width, height = max(256, round(width / 32) * 32), max(256, round(height / 32) * 32)
     fast = seg.get("video_model") == "h3_fast"
     singing = seg.get("type") == "singing"
@@ -379,7 +383,7 @@ def engine(seg):
     """Which engine renders this segment."""
     if uses_h3(seg):
         kind = " singing" if seg.get("type") == "singing" else (" to end shot" if seg.get("end_image") else "")
-        return "MiniMax H3" + (" fast" if seg.get("video_model") == "h3_fast" else "") + kind
+        return "MiniMax H3" + {"h3_fast": " fast", "h3_premium": " premium"}.get(seg.get("video_model"), "") + kind
     if seg.get("type") == "singing":
         return "singing"
     return "story to end shot" if seg.get("end_image") else "story"       # singing clips never have an end shot

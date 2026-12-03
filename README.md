@@ -92,14 +92,18 @@ The language model is reached through Ollama on the server (`OLLAMA_URL`, defaul
 
 ## MiniMax H3 (internal use only)
 
-Every segment has a **Video model** choice: Wan, MiniMax H3, or MiniMax H3 fast (8 steps).
+Every segment has a **Video model** choice: Wan, or one of three H3 levels.
+
+- **H3 Fast**: the project's picture size, 8 steps. For drafts.
+- **H3 Standard**: the project's picture size, 20 steps.
+- **H3 Premium**: the size H3 was trained on (1344 x 768 for a 16:9 project), 20 steps. Not yet run on the server; expect it to be several times slower.
 
 - H3 makes picture and sound in one pass, at 24 frames a second, up to about 15 seconds a pass.
 - The begin shot is its first frame. An end shot, when the segment has one, is its last frame.
 - **Keep the sound H3 makes** puts H3's own sound on the clip. Left unticked, the clip carries that part of the song, as Wan clips do. Over 15 seconds the segment renders in joined passes and always carries the song.
 - Write the sound into the video prompt: effects, and any spoken line in quotes.
 - **Singing on H3.** A Singing segment set to H3 is given its part of the song as an audio guide (`MiniMaxH3AddGuide`, anchored at frame 0 of each pass) and makes the picture to it. It follows the separated voice when Listen to the song was run with Separate the voice first, and the full mix otherwise. The clip itself always carries the full song. Longer than 15 seconds, each joined pass gets its own stretch of the song.
-- The graph is ComfyUI's `video_minimax_h3_t2v` template as exported from the render server on 2 December 2026, with the begin and end shots connected. Story clips ran on the server on 3 December 2026, at 20 steps and at 8. **Singing on H3 has not been run on the server yet, and whether it holds a mouth to sung words is unproven.**
+- The graph is ComfyUI's `video_minimax_h3_t2v` template as exported from the render server on 2 December 2026, with the begin and end shots connected. Story clips ran on the server on 3 December 2026, at 20 steps and at 8. Singing on H3 ran there the same day, following the full mix, and held the mouth about as well as InfiniteTalk.
 - The five model files are listed in the AI models panel under MiniMax H3. They were downloaded by hand; nothing fetches them on its own.
 
 **Licence.** MiniMax's community licence does not cover the United States. SWIFT uses H3 under MiniMax's individual interim permission of 2 December 2026 (reference MM-20261202-84721): SWIFT-controlled machines only, authorized company personnel only, no redistributing the weights. Nothing made with H3 is published or shown outside SWIFT until MiniMax's formal written authorization arrives. H3 clips are marked **internal only** wherever they appear.

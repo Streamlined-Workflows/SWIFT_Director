@@ -1268,8 +1268,9 @@ function renderSegments() {
           <div class="times ${past ? 'warn' : 'hint'}">${fmt(seg.start)} → ${fmt(seg.end)}${past ? ' · past the end of the song' : ''}</div></div>
         <div><label>Shot type</label><div class="toggle"><button class="t-story ${seg.type !== 'singing' ? 'on' : ''}">Story</button><button class="t-sing ${seg.type === 'singing' ? 'on' : ''}">Singing</button></div></div>
         <div><label>Video model</label><select class="vmodel">
-          <option value="">${sing ? 'Wan InfiniteTalk (lip sync)' : 'Wan (picture only)'}</option><option value="h3"${seg.video_model === 'h3' ? ' selected' : ''}>${sing ? 'MiniMax H3 (follows the song)' : 'MiniMax H3 (picture and sound)'}</option>
-          <option value="h3_fast"${seg.video_model === 'h3_fast' ? ' selected' : ''}>MiniMax H3 fast (8 steps)</option></select></div>
+          <option value="">${sing ? 'Wan InfiniteTalk (lip sync)' : 'Wan (picture only)'}</option><option value="h3_fast"${seg.video_model === 'h3_fast' ? ' selected' : ''}>H3 Fast (draft, 8 steps)</option>
+          <option value="h3"${seg.video_model === 'h3' ? ' selected' : ''}>H3 Standard (20 steps)</option>
+          <option value="h3_premium"${seg.video_model === 'h3_premium' ? ' selected' : ''}>H3 Premium (high resolution)</option></select></div>
         <button class="play">▶ Play</button>
         <button class="ghost delseg" title="Delete segment">✕</button>
       </div>

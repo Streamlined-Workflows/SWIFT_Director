@@ -158,6 +158,15 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(next(n for n in fast.values() if n["class_type"] == "BasicScheduler")["inputs"]["steps"], 8)
         self.assertIn("LoraLoaderModelOnly", kinds(fast))
 
+    def test_h3_premium_renders_at_the_size_the_model_was_trained_on(self):
+        size = lambda g: tuple(next(n for n in g.values() if n["class_type"] == "MiniMaxH3ImageToVideo")["inputs"][k] for k in ("width", "height"))
+        self.assertEqual(size(workflows.build(dict(SEG, video_model="h3"), SONG, 1, width=832, height=480)), (832, 480))
+        self.assertEqual(size(workflows.build(dict(SEG, video_model="h3_premium"), SONG, 1, width=832, height=480)), (1344, 768))
+        self.assertEqual(size(workflows.build(dict(SEG, video_model="h3_premium"), SONG, 1, width=480, height=832)), (768, 1344))
+        premium = workflows.build(dict(SEG, video_model="h3_premium"), SONG, 1)
+        self.assertEqual(next(n for n in premium.values() if n["class_type"] == "BasicScheduler")["inputs"]["steps"], 20)
+        self.assertEqual(workflows.engine(dict(SEG, video_model="h3_premium")), "MiniMax H3 premium")
+
     def test_h3_keeps_its_own_sound_only_when_asked_and_only_in_one_pass(self):
         made = workflows.build(dict(SEG, video_model="h3", sound="made"), SONG, 7)
         self.assertTrue(linked(made))
