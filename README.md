@@ -34,7 +34,8 @@ It runs as a Docker container named `swift-director` that starts on boot (with `
 | `app.py` | Web server (Python standard library only). Stores projects, forwards uploads and media to ComfyUI, queues renders, reports system load. |
 | `workflows.py` | Builds the ComfyUI job for each segment. |
 | `assist.py` | Assisted Storyboard: cut points, lyric matching and story prompts for the language model. |
-| `removal.py` | Asset Removal: the ComfyUI jobs that cut a subject out of a picture, or take it out and repair the background. |
+| `removal.py` | Image Editor, Asset Removal: the ComfyUI jobs that cut a subject out of a picture, or take it out and repair the background. |
+| `imageedit.py` | Image Editor, Remaster and Upscale jobs, and the checks on pictures the page sends (Effects). |
 | `assist-service/` | Song analysis container (lyrics and beats). Built and started by `run.sh`. |
 | `static/index.html` | The page. |
 
@@ -50,7 +51,7 @@ which stays here.
 | Projects | Every saved project. Open, rename, duplicate or delete one; each keeps its own timeline, assets and clips |
 | Assets | The open project's actors, photos and audio. An actor is one character with a name, a description and any number of views (stills); photos are loose reference stills |
 | Asset Generator | Make pictures outside the storyboard. **Image Generation**: one prompt and up to four reference pictures. **Depth Generation**: a background, middle ground and foreground made separately, one of each applied, then redrawn as one picture. Any result can be saved to Assets as a scene asset or prop |
-| Asset Removal | Split a picture: the subject on its own (transparent background), or the background with the subject taken out and repaired. See [Asset Removal](#asset-removal) |
+| Image Editor | Four tools for one picture at a time: Asset Removal, Remaster, Upscale and Effects. See [Image Editor](#image-editor) |
 | Library | Every video rendered in the open project, with download links |
 | Audio Lab | A multi-track audio timeline for the open project: import sounds, arrange, trim and split clips, mix with effects, and export a finished file |
 | Lore | Long background text about a setting (world, factions, people, technology, look). Each entry can be tagged to any number of storyboards |
@@ -111,9 +112,25 @@ A tab for work done to a clip after it has been rendered. Each tool makes a new 
 
 Adding a tool means one entry in `editing.TOOLS`, a function that builds its graph, and its controls on the tab.
 
-## Asset Removal
+## Image Editor
 
-A tab that splits a picture in two. Add a picture (Upload, or Apply from Library), choose what to **Produce**, and press the button. The picture you start from is never changed; each result is a new picture in the project's library, so it can be used anywhere a picture is asked for, or put back in as the next picture with **Use as picture**.
+One tab, four tools, chosen with the buttons at the top: **Asset Removal**, **Remaster**, **Upscale** and **Effects**. The picture is shared: add it once (Upload, or Apply from Library) and switch tools. The picture you start from is never changed; every result is a new picture in the project's library, listed under Results, and **Use as picture** puts a result back in to work on next (remove the subject, then upscale the background, then add a frame).
+
+### Remaster
+
+Keep what you paint and redraw the rest. Paint over everything to keep on the picture (Paint and Erase, a brush size, Clear), and/or tick **Also keep the subject**, which has BiRefNet find it. Describe **the new picture**: what everything you did not mark becomes. **Name what you kept** is optional and helps the model. The model (FLUX 3 Image Klein by default, or FLUX.2 [dev]) is given the whole picture and the description and draws a new frame; the kept areas are then pasted back from the original through the mask, softened by **Edge softness** (0 is a hard cut). Kept areas come back exactly as they were. Pictures over about 4 megapixels come back at 4 megapixels.
+
+### Upscale
+
+Shows the picture's current resolution and what each size (1.5x, 2x, 3x, 4x) would make; sizes over 8,192 pixels on a side are not offered. **How**: an upscaling model from ComfyUI's `upscale_models` folder, which redraws the picture with more detail at its own scale before it is sized exactly, or **Resize only**, which adds no detail. RealESRGAN x4plus (BSD-3-Clause) can be downloaded under System status, AI models, Image Editor; Video Editing's Upscale can use it too.
+
+### Effects
+
+Layers laid over the picture, drawn in the browser with a live preview: **Frame** (solid, double line, rounded, film strip), **Light glare** (with a streak and lens ghosts), **Vignette**, **Light leak**, **Scanlines**, **Film grain**, **Colour tint**, and **Picture overlay** (any picture from the library, such as a PNG frame with transparency). Each layer has its own settings, opacity and blend mode (Normal, Screen, Add, Multiply, Overlay, Soft light, Colour), can be hidden, and moved up or down; the top of the list is the top layer. Sizes are shares of the picture, so the saved picture matches the preview. **Save picture with effects** flattens everything at the picture's own size; **Save the effect layer only** saves just the layers on a transparent background, to lay over other pictures. No model is used, so nothing waits in ComfyUI's queue.
+
+### Asset Removal
+
+Splits a picture in two. Add a picture (Upload, or Apply from Library), choose what to **Produce**, and press the button. The picture you start from is never changed; each result is a new picture in the project's library, so it can be used anywhere a picture is asked for, or put back in as the next picture with **Use as picture**.
 
 - **Subject**: the subject on its own, on a transparent background, at the picture's own size. A PNG with an alpha channel.
 - **Repaired Background**: the subject taken out and the hole painted in. Choose the **Repair model**:
@@ -125,7 +142,7 @@ How it works. BiRefNet looks at the picture and makes a mask of the subject. For
 
 It uses ComfyUI's own nodes only: `LoadBackgroundRemovalModel` and `RemoveBackground` (ComfyUI v0.21.0 and later), `ThresholdMask`, `GrowMask`, `InvertMask`, `JoinImageWithAlpha`, `MaskToImage`, `ImageBlur`, `ImageToMask`, `ImageCompositeMasked`, `EmptyFlux2LatentImage`, `ReferenceLatent`, and the FLUX loaders and samplers. FLUX 3 Image Klein needs ComfyUI **v0.41.0 or later**; on an older ComfyUI the tab says so and offers FLUX.2 [dev] only. To update: `./comfy-update.sh check v0.47.1`, then `./comfy-update.sh apply v0.47.1`.
 
-Models, all under System status, AI models, **Asset Removal** (nothing downloads until you press Download):
+Models, all under System status, AI models, **Image Editor** (nothing downloads until you press Download):
 
 | File | Folder | From | Licence |
 |---|---|---|---|
@@ -133,10 +150,11 @@ Models, all under System status, AI models, **Asset Removal** (nothing downloads
 | `flux3-image-klein-int8-convrot.safetensors` | `diffusion_models` | black-forest-labs/flux-3-image-klein-comfy | FLUX Kommunity License |
 | `qwen3vl_4b_int8_convrot.safetensors` | `text_encoders` | black-forest-labs/flux-3-image-klein-comfy | comes with Klein |
 | `flux2-vae.safetensors` | `vae` | already listed under Stills | |
+| `RealESRGAN_x4plus.safetensors` | `upscale_models` | Comfy-Org/Real-ESRGAN_repackaged | BSD-3-Clause |
 
 Bria's RMBG-2.0 is deliberately not used: its weights are non-commercial.
 
-**State:** every graph was checked against ComfyUI's own validation (the current source, with placeholder model files) on 2026-12-03, and all were accepted. None has been run with the real weights on the render server yet.
+**State (3 December 2026):** Asset Removal has run on the render server with BiRefNet and FLUX 3 Image Klein. Remaster and Upscale graphs were checked against ComfyUI's own validation (the current source, placeholder model files) and accepted; they have not yet run with real weights. Effects was run in a browser against a local copy of SWIFT Director.
 
 ## MiniMax H3 (internal use only)
 

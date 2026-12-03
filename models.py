@@ -49,6 +49,7 @@ LTX = "Lightricks/LTX-2.5"
 H3 = "Comfy-Org/MiniMax-H3"
 BIREFNET = "Comfy-Org/BiRefNet"
 KLEIN3 = "black-forest-labs/flux-3-image-klein-comfy"
+ESRGAN = "Comfy-Org/Real-ESRGAN_repackaged"
 
 GROUPS = [
     ("story", "Story clips", "Wan 2.1. Used whenever a segment is set to Story, and as the base of every Singing clip."),
@@ -61,7 +62,7 @@ GROUPS = [
     ("h3", "MiniMax H3 (internal use only)", "Makes picture and sound together. Used when a Story segment's video model is set to MiniMax H3. "
      "Its licence does not cover the United States; SWIFT runs it under MiniMax's individual interim permission of 2 December 2026 "
      "(reference MM-20261202-84721). Nothing made with it is published or shown outside SWIFT until their formal written authorization arrives."),
-    ("removal", "Asset Removal", "BiRefNet finds the subject of a picture; FLUX 3 Image Klein paints in the background where the subject was. "
+    ("removal", "Image Editor", "BiRefNet finds the subject of a picture; FLUX 3 Image Klein repairs and remasters pictures; RealESRGAN upscales them. "
      "Klein also uses the FLUX.2 VAE listed under Stills. Nothing is downloaded until you press Download."),
     ("ltx", "LTX-2.5 (installed for testing)", "Not used by SWIFT Director yet. Listed so it stays current while we evaluate it as the next video engine."),
 ]
@@ -174,6 +175,10 @@ CATALOG = [
          folder="text_encoders", repos=[KLEIN3], optional=True,
          licence="Comes with FLUX 3 Image Klein", maker="Alibaba; packaged by Black Forest Labs",
          use="Reads the repair instruction for FLUX 3 Image Klein."),
+    dict(id="realesrgan_x4", group="removal", name="RealESRGAN x4plus upscaler", file="RealESRGAN_x4plus.safetensors", folder="upscale_models",
+         repos=[ESRGAN], optional=True, licence="BSD-3-Clause (commercial use allowed)", maker="Xintao Wang (Tencent ARC); packaged by Comfy-Org",
+         use="Redraws a picture at four times its size with more detail. Image Editor's Upscale uses it, then sizes the result exactly; "
+             "Video Editing's Upscale can use it on every frame of a clip."),
     # ---- LTX-2.5 ----
     dict(id="ltx_model", group="ltx", name="LTX-2.5 22B distilled", file="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
          folder="diffusion_models", repos=[LTX], optional=True,

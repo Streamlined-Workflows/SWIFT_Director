@@ -107,6 +107,19 @@
   .edPreview img { max-width:100%; max-height:420px; display:block; cursor:zoom-in; }
   .result .rmPic { width:100%; aspect-ratio:4/3; object-fit:contain; display:block; cursor:zoom-in; }
   .result .rmWait { aspect-ratio:4/3; }
+  .ieTabs button { padding:8px 16px; }
+  .ieRes { display:flex; gap:12px; align-items:baseline; } .ieRes b { font-size:18px; }
+  .iePaint { position:relative; display:inline-block; max-width:100%; line-height:0; }
+  .iePaint img { max-width:100%; max-height:420px; display:block; }
+  .iePaint canvas { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:none; }
+  #fxCanvas { max-width:100%; max-height:420px; display:block; }
+  .fxLayer { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:var(--bg); }
+  .fxLayer .fxHead { display:flex; gap:8px; align-items:center; } .fxLayer .fxHead b { flex:1; }
+  .fxLayer .fxGrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px 12px; margin-top:6px; }
+  .fxLayer .fxGrid label { margin:0; font-size:12px; display:flex; flex-direction:column; gap:4px; }
+  .fxLayer .fxGrid label:has(input[type=checkbox]) { flex-direction:row; align-items:center; }
+  .fxLayer .fxGrid input[type=range], .fxLayer .fxGrid select { width:100%; } .fxLayer .fxGrid input[type=color] { width:56px; height:28px; padding:2px; }
+  .fxLayer.off { opacity:.55; }
   .results { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
   .result { width:270px; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .result.chosen { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); }
@@ -298,7 +311,7 @@
   <button data-view="projects">Projects</button>
   <button data-view="assets">Assets</button>
   <button data-view="generator">Asset Generator</button>
-  <button data-view="removal">Asset Removal</button>
+  <button data-view="image">Image Editor</button>
   <button data-view="library">Library</button>
   <button data-view="edit">Video Editing</button>
   <button data-view="audio">Audio Lab</button>
@@ -521,11 +534,11 @@
     </section>
   </div>
 
-  <!-- ===== Asset Removal ===== -->
-  <div id="v-removal" class="view">
+  <!-- ===== Image Editor: Asset Removal, Remaster, Upscale, Effects ===== -->
+  <div id="v-image" class="view">
     <section>
-      <h2>Asset Removal</h2>
-      <div class="hint" style="margin-bottom:12px">Split a picture in two: the subject on its own, or the background with the subject taken out and repaired. The picture you start from is never changed; each result is a new picture in this project.</div>
+      <div class="toggle ieTabs" id="ieTabs" role="tablist" aria-label="Image Editor tools"></div>
+      <div id="ieAbout" class="hint" style="margin:12px 0"></div>
       <div class="editGrid">
         <div>
           <label>Picture</label>
@@ -533,30 +546,76 @@
             <span class="addmenu" id="rmMenu" hidden><button type="button" class="small" id="rmUp">Upload</button><button type="button" class="small" id="rmLib">Apply from Library</button></span></span>
           <div id="rmPreview" class="edPreview"><span class="hint">Add a picture to work on.</span></div>
           <div id="rmAbout" class="hint"></div>
+          <div id="rsTools" class="row" style="margin-top:8px;display:none">
+            <div class="toggle"><button type="button" id="rsPaint" class="on">Paint</button><button type="button" id="rsErase">Erase</button></div>
+            <label for="rsBrush" style="margin:0">Brush <b id="rsBrushVal"></b></label><input type="range" id="rsBrush" min="1" max="20" value="5" style="width:120px">
+            <button type="button" class="small ghost" id="rsClear">Clear</button>
+          </div>
         </div>
         <div>
-          <label for="rmOutput">Produce</label>
-          <select id="rmOutput"></select>
-          <div id="rmOutputAbout" class="hint" style="margin:8px 0 12px"></div>
-          <div id="rmRepair">
-            <label for="rmModel">Repair model</label>
-            <select id="rmModel"></select>
-            <div id="rmModelWhy" class="warn" style="margin-top:8px"></div>
-            <div id="rmModelNote" class="hint" style="margin:8px 0 12px"></div>
-            <label for="rmGrow">Mask edge: <b id="rmGrowVal"></b></label>
-            <input type="range" id="rmGrow" step="2">
-            <div class="hint" style="margin-bottom:12px">How far past the subject's edge the repair reaches. Raise it if an outline or a shadow of the subject is left behind.</div>
-            <label for="rmText">What belongs there (optional)</label>
-            <textarea id="rmText" rows="2" maxlength="600" placeholder="For example: the empty pilot's seat and the console behind it"></textarea>
+          <!-- Asset Removal -->
+          <div id="iePane-removal">
+            <label for="rmOutput">Produce</label>
+            <select id="rmOutput"></select>
+            <div id="rmOutputAbout" class="hint" style="margin:8px 0 12px"></div>
+            <div id="rmRepair">
+              <label for="rmModel">Repair model</label>
+              <select id="rmModel"></select>
+              <div id="rmModelWhy" class="warn" style="margin-top:8px"></div>
+              <div id="rmModelNote" class="hint" style="margin:8px 0 12px"></div>
+              <label for="rmGrow">Mask edge: <b id="rmGrowVal"></b></label>
+              <input type="range" id="rmGrow" step="2">
+              <div class="hint" style="margin-bottom:12px">How far past the subject's edge the repair reaches. Raise it if an outline or a shadow of the subject is left behind.</div>
+              <label for="rmText">What belongs there (optional)</label>
+              <textarea id="rmText" rows="2" maxlength="600" placeholder="For example: the empty pilot's seat and the console behind it"></textarea>
+            </div>
+            <div id="rmReady" class="hint" style="margin-top:10px"></div>
+            <div class="row" style="margin-top:12px"><button id="rmGo" class="primary" type="button">Remove</button><span id="rmGoNote" class="hint"></span></div>
           </div>
-          <div id="rmReady" class="hint" style="margin-top:10px"></div>
-          <div class="row" style="margin-top:12px"><button id="rmGo" class="primary" type="button">Remove</button><span id="rmGoNote" class="hint"></span></div>
+          <!-- Remaster -->
+          <div id="iePane-remaster" hidden>
+            <label>What to keep</label>
+            <div class="hint" style="margin-bottom:8px">Paint over everything to keep, on the picture to the left. It comes back exactly as it is; everything else is redrawn.</div>
+            <label class="hint" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;margin:0 0 4px"><input type="checkbox" id="rsSubject"> Also keep the subject (found automatically by BiRefNet)</label>
+            <div id="rsSubjectWhy" class="warn"></div>
+            <label for="rsKeep" style="margin-top:10px">Name what you kept (optional)</label>
+            <input id="rsKeep" maxlength="300" placeholder="For example: the pilot and her helmet" style="width:100%">
+            <label for="rsPrompt" style="margin-top:10px">The new picture</label>
+            <textarea id="rsPrompt" rows="3" maxlength="1200" placeholder="What everything you did not mark becomes. For example: the same pilot standing on a rain-soaked landing pad at night, neon signs behind her"></textarea>
+            <label for="rsModel" style="margin-top:10px">Model</label>
+            <select id="rsModel"></select>
+            <div id="rsModelWhy" class="warn" style="margin-top:8px"></div>
+            <div id="rsModelNote" class="hint" style="margin:8px 0 12px"></div>
+            <label for="rsFeather">Edge softness: <b id="rsFeatherVal"></b></label>
+            <input type="range" id="rsFeather" step="1">
+            <div class="hint">How gently the kept areas blend into the new picture. 0 is a hard cut.</div>
+            <div class="row" style="margin-top:12px"><button id="rsGo" class="primary" type="button">Remaster</button><span id="rsGoNote" class="hint"></span></div>
+          </div>
+          <!-- Upscale -->
+          <div id="iePane-upscale" hidden>
+            <div class="ieRes"><span class="hint">Current resolution</span><b id="upNow">–</b></div>
+            <label style="margin-top:12px">Make it</label>
+            <div class="toggle" id="upFactors"></div>
+            <div class="ieRes" style="margin-top:10px"><span class="hint">New resolution</span><b id="upNew">–</b></div>
+            <label for="upModel" style="margin-top:12px">How</label>
+            <select id="upModel"></select>
+            <div id="upModelNote" class="hint" style="margin-top:8px"></div>
+            <div class="row" style="margin-top:12px"><button id="upGo" class="primary" type="button">Upscale</button><span id="upGoNote" class="hint"></span></div>
+          </div>
+          <!-- Effects -->
+          <div id="iePane-effects" hidden>
+            <div class="row"><select id="fxAddKind" aria-label="Effect to add"></select><button type="button" class="small" id="fxAdd">Add layer</button></div>
+            <div class="hint" style="margin:8px 0">Each effect is a layer over the picture. The top of the list is the top layer.</div>
+            <div id="fxLayers"></div>
+            <div class="row" style="margin-top:12px"><button id="fxSave" class="primary" type="button">Save picture with effects</button>
+              <button id="fxSaveLayer" class="ghost" type="button" title="Only the effects, on a transparent background, to lay over other pictures">Save the effect layer only</button><span id="fxNote" class="hint"></span></div>
+          </div>
         </div>
       </div>
     </section>
     <section>
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Results</h2><span id="rmCount" class="hint"></span></div>
-      <div class="hint" style="margin-bottom:8px">Every result is also in this project's library, so the Apply from Library picker offers it anywhere a picture is needed.</div>
+      <div class="hint" style="margin-bottom:8px">Every result is also in this project's library, so the Apply from Library picker offers it anywhere a picture is needed. Use as picture puts a result back in to work on next.</div>
       <div id="rmResults" class="results" style="margin-top:0"></div>
     </section>
   </div>
@@ -784,7 +843,7 @@ function show(name) {
   if (name === 'assets') { if ((P.lore || []).length && !LORE.entries.length) api('/api/lore').then(l => { LORE = l; renderThings(); }).catch(() => {});
     renderAssets(); if (scope.assets === 'all') loadAll().then(renderAssets); }
   if (name === 'edit') openVideoEdit();
-  if (name === 'removal') openRemoval();
+  if (name === 'image') openImageEditor();
   if (name === 'library') { renderLibrary(); if (scope.library === 'all') loadAll().then(renderLibrary); }
   if (name === 'system') { refreshSystem(); refreshUsage(); loadModels(); if (window.IdentityStudio) window.IdentityStudio.showModels($('identityModels')); }
   if (name === 'storyboard') { renderSegments(); }
@@ -1505,14 +1564,88 @@ $('edGo').onclick = async () => {
   renderVideoEdit();
 };
 
-/* ---------- Asset Removal: the subject on its own, or the background without it ---------- */
+/* ---------- Image Editor: Asset Removal, Remaster, Upscale, Effects ---------- */
+/* One picture is worked on at a time and shared by the four tools; every result goes to the project's library. */
+const IE = { tool: 'removal', info: null, img: null };
 const RM = { info: null, image: '', label: '', size: null, output: 'subject', model: '', grow: null };
-async function openRemoval() {
-  renderRemoval();
-  try { RM.info = await api('/api/removal/info'); } catch (e) { toast(e.message); }
-  renderRemoval();
+const RS = { model: '', feather: null, erase: false, brush: 5, painted: false, subject: false, canvas: null, drawing: false, last: null };
+const UP = { factor: 2, model: undefined };
+const FXL = { layers: [], pics: {}, raf: 0 };
+const IE_TOOLS = [['removal', 'Asset Removal'], ['remaster', 'Remaster'], ['upscale', 'Upscale'], ['effects', 'Effects']];
+const IE_ABOUT = {
+  removal: 'Split a picture in two: the subject on its own, or the background with the subject taken out and repaired. The picture you start from is never changed; each result is a new picture in this project.',
+  remaster: 'Keep what you paint and redraw everything else. The kept areas come back exactly as they are; an image model makes the rest as you describe it.',
+  upscale: 'Make a larger copy of the picture, with an upscaling model that adds detail, or as a plain resize.',
+  effects: 'Lay effects over the picture as layers: a frame, light glare, a vignette and more. Save the finished picture, or only the effect layer on a transparent background.',
+};
+async function openImageEditor() {
+  renderImageEditor();
+  try { IE.info = await api('/api/image/info'); RM.info = IE.info.removal; } catch (e) { toast(e.message); }
+  renderImageEditor();
 }
-function rmSetPicture(image, label) { RM.image = image; RM.label = (label || 'Picture').slice(0, 80); RM.size = null; $('rmPreview').dataset.src = ''; renderRemoval(); }
+function rmSetPicture(image, label) {
+  RM.image = image; RM.label = (label || 'Picture').slice(0, 80); RM.size = null; RS.canvas = null; RS.painted = false;
+  const img = new Image(); IE.img = img;
+  img.onload = () => { if (IE.img !== img) return; RM.size = { w: img.naturalWidth, h: img.naturalHeight }; renderImageEditor(); };
+  img.onerror = () => { if (IE.img === img) toast('That picture could not be loaded.'); };
+  img.src = view(image);
+  $('rmPreview').dataset.mode = '';
+  renderImageEditor();
+}
+function renderImageEditor() {
+  $('ieTabs').innerHTML = IE_TOOLS.map(([id, name]) => `<button type="button" role="tab" data-tool="${id}" aria-selected="${id === IE.tool}" class="${id === IE.tool ? 'on' : ''}">${esc(name)}</button>`).join('');
+  $('ieTabs').querySelectorAll('button').forEach(b => b.onclick = () => { IE.tool = b.dataset.tool; renderImageEditor(); });
+  $('ieAbout').textContent = IE_ABOUT[IE.tool];
+  for (const [id] of IE_TOOLS) $('iePane-' + id).hidden = id !== IE.tool;
+  $('rsTools').style.display = IE.tool === 'remaster' && RM.size ? '' : 'none';
+  iePreview();
+  if (IE.tool === 'removal') renderRemoval();
+  if (IE.tool === 'remaster') renderRemaster();
+  if (IE.tool === 'upscale') renderUpscale();
+  if (IE.tool === 'effects') renderEffects();
+  renderRemovalResults();
+}
+/* The picture panel: a plain picture, the picture with its paint layer (Remaster), or the live effects preview (Effects). */
+function iePreview() {
+  const box = $('rmPreview');
+  box.classList.toggle('checker', !!RM.image && IE.tool !== 'effects');
+  if (!RM.image) { box.dataset.mode = ''; box.innerHTML = '<span class="hint">Add a picture to work on.</span>'; $('rmAbout').textContent = ''; return; }
+  const mode = (IE.tool === 'remaster' || IE.tool === 'effects' ? IE.tool : 'plain') + '|' + RM.image + '|' + !!RM.size;
+  if (box.dataset.mode !== mode) {
+    box.dataset.mode = mode;
+    if (mode.startsWith('remaster') && RM.size) {
+      box.innerHTML = `<div class="iePaint"><img alt="${esc(RM.label)}" src="${view(RM.image)}"></div>`;
+      box.querySelector('.iePaint').appendChild(rsCanvas());
+    } else if (mode.startsWith('effects') && RM.size) {
+      box.innerHTML = '<canvas id="fxCanvas"></canvas>'; fxPreview();
+    } else {
+      box.innerHTML = `<img alt="${esc(RM.label)}" src="${view(RM.image)}">`;
+      box.querySelector('img').onclick = () => openViewer(view(RM.image), RM.label);
+    }
+  }
+  rmAbout();
+}
+function rmAbout() {
+  const z = RM.size, area = (RM.info || {}).max_area || 4194304;
+  if (!RM.image) return;
+  if (!z) { $('rmAbout').textContent = 'Reading the picture…'; return; }
+  const big = z.w * z.h > area, s = Math.sqrt(area / (z.w * z.h)), redraws = (IE.tool === 'removal' && RM.output === 'background') || IE.tool === 'remaster';
+  $('rmAbout').textContent = `${RM.label} · ${z.w} x ${z.h}.` + (redraws && big
+    ? ` The result comes back at ${Math.round(z.w * s)} x ${Math.round(z.h * s)}, the most the image models work at.` : '');
+}
+/* The repair-model dropdowns of Asset Removal and Remaster: the same models, the same readiness. */
+function modelChoice(sel, why, note, keep) {
+  const info = RM.info || { models: [], birefnet: { ready: false } };
+  if (!keep || !info.models.some(m => m.id === keep)) keep = (info.models.find(m => m.id === info.default_model) || info.models[0] || {}).id || '';
+  sel.innerHTML = info.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.ready ? '' : ' (not ready)'}</option>`).join('');
+  sel.value = keep;
+  const model = info.models.find(m => m.id === keep);
+  why.textContent = model && model.why && info.birefnet.ready ? model.why : '';
+  note.textContent = model ? model.licence : '';
+  return { id: keep, model };
+}
+
+/* ----- Asset Removal ----- */
 function renderRemoval() {
   const info = RM.info || { outputs: [], models: [], birefnet: { ready: false, why: 'Asking the server what it can run…' }, grow: [0, 64, 16] };
   const sel = $('rmOutput');
@@ -1522,45 +1655,258 @@ function renderRemoval() {
   $('rmOutputAbout').textContent = (info.outputs.find(o => o.id === RM.output) || {}).about || '';
   const bg = RM.output === 'background';
   $('rmRepair').style.display = bg ? '' : 'none';
-  if (!RM.model || !info.models.some(m => m.id === RM.model)) RM.model = (info.models.find(m => m.id === info.default_model) || info.models[0] || {}).id || '';
-  $('rmModel').innerHTML = info.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.ready ? '' : ' (not ready)'}</option>`).join('');
-  $('rmModel').value = RM.model;
-  const model = info.models.find(m => m.id === RM.model);
-  $('rmModelWhy').textContent = model && model.why && info.birefnet.ready ? model.why : '';
-  $('rmModelNote').textContent = model ? model.licence : '';
+  const { id, model } = modelChoice($('rmModel'), $('rmModelWhy'), $('rmModelNote'), RM.model); RM.model = id;
   const [lo, hi, start] = info.grow; if (RM.grow === null) RM.grow = start;
   Object.assign($('rmGrow'), { min: lo, max: hi }); $('rmGrow').value = RM.grow; $('rmGrowVal').textContent = RM.grow + ' px';
   const why = !info.birefnet.ready ? info.birefnet.why : bg && model && !model.ready ? model.why : '';
   $('rmReady').textContent = why; $('rmReady').className = why ? 'warn' : 'hint';
-  const box = $('rmPreview');
-  box.classList.toggle('checker', !!RM.image);
-  if (!RM.image) { box.innerHTML = '<span class="hint">Add a picture to work on.</span>'; $('rmAbout').textContent = ''; }
-  else if (box.dataset.src !== RM.image) {
-    box.dataset.src = RM.image; box.innerHTML = `<img alt="${esc(RM.label)}" src="${view(RM.image)}">`;
-    const img = box.querySelector('img');
-    img.onload = () => { RM.size = { w: img.naturalWidth, h: img.naturalHeight }; renderRemoval(); };
-    img.onclick = () => openViewer(view(RM.image), RM.label);
-  }
-  rmAbout();
   $('rmGo').textContent = bg ? 'Remove the subject' : 'Cut out the subject';
   $('rmGo').disabled = !RM.image || !RM.size || !!why;
   $('rmGoNote').textContent = !RM.image ? 'Add a picture first.' : '';
-  renderRemovalResults();
 }
-function rmAbout() {
-  const z = RM.size, area = (RM.info || {}).max_area || 4194304;
-  if (!RM.image) return;
-  if (!z) { $('rmAbout').textContent = 'Reading the picture…'; return; }
-  const big = z.w * z.h > area, s = Math.sqrt(area / (z.w * z.h));
-  $('rmAbout').textContent = `${RM.label} · ${z.w} x ${z.h}.` + (RM.output === 'background' && big
-    ? ` The repaired background comes back at ${Math.round(z.w * s)} x ${Math.round(z.h * s)}, the most the repair works at.` : '');
+
+/* ----- Remaster: paint what to keep ----- */
+function rsCanvas() {
+  if (!RS.canvas || RS.canvas.width !== RM.size.w || RS.canvas.height !== RM.size.h) {
+    RS.canvas = Object.assign(document.createElement('canvas'), { width: RM.size.w, height: RM.size.h });
+    RS.canvas.style.opacity = '0.5'; RS.canvas.title = 'Paint over what to keep'; RS.painted = false;
+    const at = ev => { const r = RS.canvas.getBoundingClientRect(); return [(ev.clientX - r.left) * RS.canvas.width / r.width, (ev.clientY - r.top) * RS.canvas.height / r.height]; };
+    const stroke = (from, to) => {
+      const c = RS.canvas.getContext('2d');
+      c.globalCompositeOperation = RS.erase ? 'destination-out' : 'source-over';
+      c.strokeStyle = c.fillStyle = '#2ecc71'; c.lineCap = c.lineJoin = 'round';
+      c.lineWidth = Math.max(2, RS.brush / 100 * Math.max(RS.canvas.width, RS.canvas.height));
+      c.beginPath(); c.moveTo(...from); c.lineTo(...to); c.stroke();
+      if (!RS.erase && !RS.painted) { RS.painted = true; renderRemaster(); }
+    };
+    RS.canvas.onpointerdown = ev => { ev.preventDefault(); RS.canvas.setPointerCapture(ev.pointerId); RS.drawing = true; RS.last = at(ev); stroke(RS.last, RS.last); };
+    RS.canvas.onpointermove = ev => { if (!RS.drawing) return; const p = at(ev); stroke(RS.last, p); RS.last = p; };
+    RS.canvas.onpointerup = RS.canvas.onpointercancel = () => { RS.drawing = false; };
+  }
+  return RS.canvas;
 }
+/* White where to keep, black elsewhere, at the picture's own size. */
+function rsMask() {
+  const w = RS.canvas.width, h = RS.canvas.height;
+  const tint = Object.assign(document.createElement('canvas'), { width: w, height: h }), t = tint.getContext('2d');
+  t.drawImage(RS.canvas, 0, 0); t.globalCompositeOperation = 'source-in'; t.fillStyle = '#fff'; t.fillRect(0, 0, w, h);
+  const out = Object.assign(document.createElement('canvas'), { width: w, height: h }), o = out.getContext('2d');
+  o.fillStyle = '#000'; o.fillRect(0, 0, w, h); o.drawImage(tint, 0, 0);
+  return out.toDataURL('image/png');
+}
+function renderRemaster() {
+  const info = RM.info || { birefnet: { ready: false, why: '' } }, f = (IE.info || {}).feather || [0, 32, 8];
+  const { id, model } = modelChoice($('rsModel'), $('rsModelWhy'), $('rsModelNote'), RS.model); RS.model = id;
+  if (RS.feather === null) RS.feather = f[2];
+  Object.assign($('rsFeather'), { min: f[0], max: f[1] }); $('rsFeather').value = RS.feather; $('rsFeatherVal').textContent = RS.feather + ' px';
+  $('rsSubject').checked = RS.subject;
+  $('rsSubjectWhy').textContent = RS.subject && !info.birefnet.ready ? info.birefnet.why : '';
+  $('rsBrush').value = RS.brush; $('rsBrushVal').textContent = RS.brush + '%';
+  $('rsPaint').classList.toggle('on', !RS.erase); $('rsErase').classList.toggle('on', RS.erase);
+  const marked = RS.painted || RS.subject, worded = !!$('rsPrompt').value.trim();
+  const why = !RM.image ? 'Add a picture first.' : !RM.size ? '' : !marked ? 'Paint over what to keep, or tick Keep the subject.'
+    : !worded ? 'Describe the new picture.' : model && !model.ready ? model.why : RS.subject && !info.birefnet.ready ? info.birefnet.why : '';
+  $('rsGo').disabled = !!why; $('rsGoNote').textContent = why;
+}
+$('rsPaint').onclick = () => { RS.erase = false; renderRemaster(); };
+$('rsErase').onclick = () => { RS.erase = true; renderRemaster(); };
+$('rsBrush').oninput = () => { RS.brush = +$('rsBrush').value; $('rsBrushVal').textContent = RS.brush + '%'; };
+$('rsClear').onclick = () => { if (RS.canvas) RS.canvas.getContext('2d').clearRect(0, 0, RS.canvas.width, RS.canvas.height); RS.painted = false; renderRemaster(); };
+$('rsSubject').onchange = () => { RS.subject = $('rsSubject').checked; renderRemaster(); };
+$('rsModel').onchange = () => { RS.model = $('rsModel').value; renderRemaster(); };
+$('rsFeather').oninput = () => { RS.feather = +$('rsFeather').value; $('rsFeatherVal').textContent = RS.feather + ' px'; };
+$('rsPrompt').oninput = () => renderRemaster();
+$('rsGo').onclick = async () => {
+  if (!RM.image || !RM.size) return;
+  $('rsGo').disabled = true;
+  try {
+    const { job } = await post('/api/image/remaster', { project: PID, image: RM.image, label: RM.label, model: RS.model, subject: RS.subject,
+      painted: RS.painted, mask: RS.painted ? rsMask() : '', feather: RS.feather, prompt: $('rsPrompt').value, keep: $('rsKeep').value,
+      width: RM.size.w, height: RM.size.h });
+    P.image_jobs = [...(P.image_jobs || []), job]; toast('Remaster queued.'); poll(true);
+  } catch (e) { toast(e.message); }
+  renderImageEditor();
+};
+
+/* ----- Upscale ----- */
+function renderUpscale() {
+  const z = RM.size, info = IE.info || { factors: [1.5, 2, 3, 4], longest: 8192, upscale_models: [] };
+  const mp = (w, h) => (w * h / 1e6).toFixed(1) + ' MP';
+  $('upNow').textContent = z ? `${z.w} x ${z.h} (${mp(z.w, z.h)})` : RM.image ? 'reading…' : '–';
+  const size = f => z ? [Math.round(z.w * f), Math.round(z.h * f)] : null, fits = f => z && Math.max(...size(f)) <= info.longest;
+  if (z && !fits(UP.factor)) UP.factor = [...info.factors].reverse().find(fits) || UP.factor;
+  $('upFactors').innerHTML = info.factors.map(f => `<button type="button" data-f="${f}" class="${f === UP.factor ? 'on' : ''}" ${z && !fits(f) ? 'disabled title="Larger than ' + info.longest + ' pixels on a side"' : ''}>${f}x</button>`).join('');
+  $('upFactors').querySelectorAll('button').forEach(b => b.onclick = () => { UP.factor = +b.dataset.f; renderUpscale(); });
+  const n = size(UP.factor); $('upNew').textContent = n ? `${n[0]} x ${n[1]} (${mp(...n)})` : '–';
+  const models = info.upscale_models || [], keep = UP.model === undefined ? (models[0] || '') : UP.model;
+  $('upModel').innerHTML = models.map(m => `<option value="${esc(m)}">Upscaling model: ${esc(m)}</option>`).join('') + '<option value="">Resize only (no model, adds no detail)</option>';
+  if ([...$('upModel').options].some(o => o.value === keep)) $('upModel').value = keep;
+  $('upModelNote').textContent = models.length ? 'An upscaling model redraws the picture with more detail. It works at its own scale (often 4x), and the result is then sized exactly.'
+    : 'No upscaling model is on the server, so only a plain resize is offered. Download RealESRGAN x4plus in System status, under AI models, Image Editor, for real detail.';
+  const why = !RM.image ? 'Add a picture first.' : !z ? '' : !fits(UP.factor) ? `Every size offered is over ${info.longest} pixels on a side.` : '';
+  $('upGo').disabled = !!why; $('upGoNote').textContent = why;
+}
+$('upModel').onchange = () => { UP.model = $('upModel').value; };
+$('upGo').onclick = async () => {
+  if (!RM.image || !RM.size) return;
+  $('upGo').disabled = true;
+  try {
+    const { job } = await post('/api/image/upscale', { project: PID, image: RM.image, label: RM.label, factor: UP.factor, model: $('upModel').value, width: RM.size.w, height: RM.size.h });
+    P.image_jobs = [...(P.image_jobs || []), job]; toast('Upscale queued.'); poll(true);
+  } catch (e) { toast(e.message); }
+  renderImageEditor();
+};
+
+/* ----- Effects: layers drawn over the picture in the browser ----- */
+const FX_BLENDS = [['source-over', 'Normal'], ['screen', 'Screen'], ['lighter', 'Add (glow)'], ['multiply', 'Multiply'], ['overlay', 'Overlay'], ['soft-light', 'Soft light'], ['color', 'Colour']];
+/* Each effect: its name, its default blend, and its controls: [key, label, kind, ...]. Sizes are shares of the picture, so the preview matches the saved picture. */
+const FX_KINDS = {
+  frame:     { name: 'Frame', blend: 'source-over', controls: [['style', 'Style', 'pick', ['Solid', 'Double line', 'Rounded', 'Film strip']], ['width', 'Width', 'range', 1, 15, 4], ['color', 'Colour', 'color', '#111111']] },
+  glare:     { name: 'Light glare', blend: 'screen', controls: [['x', 'Across', 'range', 0, 100, 25], ['y', 'Down', 'range', 0, 100, 20], ['size', 'Size', 'range', 5, 100, 35], ['color', 'Colour', 'color', '#ffe9c4'], ['streak', 'Streak', 'check', true], ['ghosts', 'Lens ghosts', 'check', true]] },
+  vignette:  { name: 'Vignette', blend: 'source-over', controls: [['size', 'Clear centre', 'range', 10, 100, 60], ['color', 'Colour', 'color', '#000000']] },
+  leak:      { name: 'Light leak', blend: 'screen', controls: [['side', 'From', 'pick', ['Left', 'Right', 'Top', 'Bottom', 'Top left', 'Top right']], ['reach', 'Reach', 'range', 10, 100, 45], ['color', 'Colour', 'color', '#ff7a2f']] },
+  scanlines: { name: 'Scanlines', blend: 'multiply', controls: [['spacing', 'Spacing', 'range', 2, 16, 4], ['color', 'Colour', 'color', '#000000']] },
+  grain:     { name: 'Film grain', blend: 'overlay', controls: [['size', 'Grain size', 'range', 1, 4, 1]] },
+  tint:      { name: 'Colour tint', blend: 'color', controls: [['color', 'Colour', 'color', '#2a7fff']] },
+  overlay:   { name: 'Picture overlay', blend: 'source-over', controls: [['picture', 'Picture', 'picture', ''], ['fit', 'Fit', 'pick', ['Stretch', 'Fit inside', 'Cover']]] },
+};
+const FX_OPACITY = { frame: 100, glare: 75, vignette: 55, leak: 55, scanlines: 25, grain: 30, tint: 25, overlay: 100 };
+function fxNew(kind) {
+  const spec = FX_KINDS[kind], p = {};
+  for (const [key, , type, a, b, c] of spec.controls) p[key] = type === 'range' ? c : type === 'pick' ? a[0] : a;
+  return { id: uid(), kind, on: true, opacity: FX_OPACITY[kind], blend: spec.blend, p, seed: Math.floor(Math.random() * 1e9) };
+}
+function fxRand(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function fxPicture(name) {
+  if (!name) return null;
+  if (!FXL.pics[name]) { const im = new Image(); im.onload = () => fxPreview(); im.src = view(name); FXL.pics[name] = im; }
+  return FXL.pics[name].complete && FXL.pics[name].naturalWidth ? FXL.pics[name] : null;
+}
+/* Draw one effect on an empty canvas of w x h (full strength; the layer's opacity and blend are applied when it is laid on). */
+function fxDraw(c, L, w, h) {
+  const p = L.p, short = Math.min(w, h), long = Math.max(w, h), rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+  if (L.kind === 'frame') {
+    const t = Math.max(1, p.width / 100 * short); c.fillStyle = p.color;
+    if (p.style === 'Solid') { c.fillRect(0, 0, w, t); c.fillRect(0, h - t, w, t); c.fillRect(0, 0, t, h); c.fillRect(w - t, 0, t, h); }
+    else if (p.style === 'Double line') { const a = t * 0.55, g = t * 0.25, b = Math.max(1, t * 0.2);
+      c.fillRect(0, 0, w, a); c.fillRect(0, h - a, w, a); c.fillRect(0, 0, a, h); c.fillRect(w - a, 0, a, h);
+      c.lineWidth = b; c.strokeStyle = p.color; c.strokeRect(a + g + b / 2, a + g + b / 2, w - 2 * (a + g) - b, h - 2 * (a + g) - b); }
+    else if (p.style === 'Rounded') { c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.roundRect(t, t, w - 2 * t, h - 2 * t, t * 2); c.fill(); c.globalCompositeOperation = 'source-over'; }
+    else { const band = t * 2.2; c.fillRect(0, 0, w, band); c.fillRect(0, h - band, w, band); c.globalCompositeOperation = 'destination-out';
+      const hole = band * 0.45, step = hole * 2.1; for (let x = step / 2; x < w; x += step) { c.beginPath(); c.roundRect(x - hole / 2, band / 2 - hole / 2, hole, hole, hole * 0.2); c.roundRect(x - hole / 2, h - band / 2 - hole / 2, hole, hole, hole * 0.2); c.fill(); }
+      c.globalCompositeOperation = 'source-over'; }
+  } else if (L.kind === 'glare') {
+    const x = p.x / 100 * w, y = p.y / 100 * h, r = p.size / 100 * long * 0.5;
+    let g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, rgba(p.color, 1)); g.addColorStop(0.15, rgba(p.color, 0.6)); g.addColorStop(1, rgba(p.color, 0));
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    if (p.streak) { c.save(); c.translate(x, y); c.scale(1, 0.035); g = c.createRadialGradient(0, 0, 0, 0, 0, long * 0.6); g.addColorStop(0, rgba(p.color, 0.9)); g.addColorStop(1, rgba(p.color, 0));
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, long * 0.6, 0, Math.PI * 2); c.fill(); c.restore(); }
+    if (p.ghosts) { const cx = w / 2, cy = h / 2; [[0.6, 0.08, 0.25], [1.2, 0.05, 0.2], [1.6, 0.12, 0.12]].forEach(([t, s, a]) => {
+      const gx = x + (cx - x) * t * 2, gy = y + (cy - y) * t * 2, gr = s * long; const gg = c.createRadialGradient(gx, gy, 0, gx, gy, gr);
+      gg.addColorStop(0, rgba(p.color, a)); gg.addColorStop(0.7, rgba(p.color, a * 0.6)); gg.addColorStop(1, rgba(p.color, 0)); c.fillStyle = gg; c.beginPath(); c.arc(gx, gy, gr, 0, Math.PI * 2); c.fill(); }); }
+  } else if (L.kind === 'vignette') {
+    const r0 = p.size / 100 * long * 0.5, r1 = Math.hypot(w, h) / 2, g = c.createRadialGradient(w / 2, h / 2, r0, w / 2, h / 2, Math.max(r0 + 1, r1));
+    g.addColorStop(0, rgba(p.color, 0)); g.addColorStop(1, rgba(p.color, 1)); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  } else if (L.kind === 'leak') {
+    const reach = p.reach / 100, from = { 'Left': [0, h / 2, w * reach, h / 2], 'Right': [w, h / 2, w * (1 - reach), h / 2], 'Top': [w / 2, 0, w / 2, h * reach], 'Bottom': [w / 2, h, w / 2, h * (1 - reach)] }[p.side];
+    let g;
+    if (from) g = c.createLinearGradient(...from);
+    else { const cx = p.side === 'Top left' ? 0 : w; g = c.createRadialGradient(cx, 0, 0, cx, 0, long * reach * 1.2); }
+    g.addColorStop(0, rgba(p.color, 1)); g.addColorStop(1, rgba(p.color, 0)); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  } else if (L.kind === 'scanlines') {
+    const gap = Math.max(2, p.spacing * h / 1000), line = Math.max(1, gap / 2); c.fillStyle = p.color;
+    for (let y = 0; y < h; y += gap) c.fillRect(0, y, w, line);
+  } else if (L.kind === 'grain') {
+    const k = Math.max(1, Math.round(p.size * short / 1000)), gw = Math.ceil(w / k), gh = Math.ceil(h / k), rnd = fxRand(L.seed);
+    const tile = Object.assign(document.createElement('canvas'), { width: gw, height: gh }), tc = tile.getContext('2d'), d = tc.createImageData(gw, gh);
+    for (let i = 0; i < d.data.length; i += 4) { const v = 128 + (rnd() - 0.5) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    tc.putImageData(d, 0, 0); c.imageSmoothingEnabled = false; c.drawImage(tile, 0, 0, w, h);
+  } else if (L.kind === 'tint') {
+    c.fillStyle = p.color; c.fillRect(0, 0, w, h);
+  } else if (L.kind === 'overlay') {
+    const im = fxPicture(p.picture); if (!im) return;
+    let dw = w, dh = h;
+    if (p.fit !== 'Stretch') { const s = (p.fit === 'Cover' ? Math.max : Math.min)(w / im.naturalWidth, h / im.naturalHeight); dw = im.naturalWidth * s; dh = im.naturalHeight * s; }
+    c.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  }
+}
+/* The picture (or nothing, for the effect layer alone) with every visible layer laid on, bottom first, at w x h. */
+function fxCompose(w, h, withPicture) {
+  const out = Object.assign(document.createElement('canvas'), { width: w, height: h }), o = out.getContext('2d');
+  if (withPicture && IE.img) o.drawImage(IE.img, 0, 0, w, h);
+  for (const L of [...FXL.layers].reverse()) {
+    if (!L.on) continue;
+    const tmp = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    fxDraw(tmp.getContext('2d'), L, w, h);
+    o.globalAlpha = L.opacity / 100; o.globalCompositeOperation = withPicture ? L.blend : 'source-over';
+    o.drawImage(tmp, 0, 0); o.globalAlpha = 1; o.globalCompositeOperation = 'source-over';
+  }
+  return out;
+}
+function fxPreview() {
+  cancelAnimationFrame(FXL.raf);
+  FXL.raf = requestAnimationFrame(() => {
+    const cv = $('fxCanvas'); if (!cv || !RM.size) return;
+    const s = Math.min(1, 1400 / Math.max(RM.size.w, RM.size.h)), w = Math.round(RM.size.w * s), h = Math.round(RM.size.h * s);
+    cv.width = w; cv.height = h; cv.getContext('2d').drawImage(fxCompose(w, h, true), 0, 0);
+  });
+}
+function renderEffects() {
+  $('fxAddKind').innerHTML = Object.entries(FX_KINDS).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
+  const wrap = $('fxLayers'); wrap.innerHTML = FXL.layers.length ? '' : '<span class="hint">No layers yet. Choose an effect and press Add layer.</span>';
+  FXL.layers.forEach((L, i) => {
+    const spec = FX_KINDS[L.kind], d = node('div', 'fxLayer' + (L.on ? '' : ' off'));
+    d.innerHTML = `<div class="fxHead"><input type="checkbox" class="on" ${L.on ? 'checked' : ''} title="Show this layer"><b>${esc(spec.name)}</b>
+      <button type="button" class="small ghost up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" class="small ghost down" title="Move down" ${i === FXL.layers.length - 1 ? 'disabled' : ''}>↓</button>
+      <button type="button" class="small ghost del" title="Remove this layer">✕</button></div><div class="fxGrid"></div>`;
+    const grid = d.querySelector('.fxGrid');
+    const field = (label, input) => { const l = node('label', '', label); l.appendChild(input); grid.appendChild(l); return input; };
+    const changed = () => fxPreview();
+    for (const [key, label, type, a, b] of spec.controls) {
+      if (type === 'range') { const r = field(label, Object.assign(document.createElement('input'), { type: 'range', min: a, max: b, value: L.p[key] })); r.oninput = () => { L.p[key] = +r.value; changed(); }; }
+      else if (type === 'color') { const r = field(label, Object.assign(document.createElement('input'), { type: 'color', value: L.p[key] })); r.oninput = () => { L.p[key] = r.value; changed(); }; }
+      else if (type === 'check') { const r = Object.assign(document.createElement('input'), { type: 'checkbox', checked: L.p[key] }); const l = node('label', '', ' ' + label); l.prepend(r); grid.appendChild(l); r.onchange = () => { L.p[key] = r.checked; changed(); }; }
+      else if (type === 'pick') { const r = field(label, document.createElement('select')); r.innerHTML = a.map(o => `<option${o === L.p[key] ? ' selected' : ''}>${esc(o)}</option>`).join(''); r.onchange = () => { L.p[key] = r.value; changed(); }; }
+      else if (type === 'picture') { const r = field(label, Object.assign(document.createElement('button'), { type: 'button', className: 'small', textContent: L.p[key] ? 'Change picture' : 'Choose a picture' }));
+        r.onclick = () => { if (!window.AssetGenerator || !AssetGenerator.pickFromLibrary) return toast('The library could not be opened. Reload the page.');
+          AssetGenerator.pickFromLibrary({ pid: PID, view }, image => { L.p[key] = image; renderEffects(); fxPreview(); }, L.p[key] ? [L.p[key]] : []); }; }
+    }
+    const op = field('Opacity', Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: L.opacity })); op.oninput = () => { L.opacity = +op.value; changed(); };
+    const bl = field('Blend', document.createElement('select')); bl.innerHTML = FX_BLENDS.map(([v, n]) => `<option value="${v}"${v === L.blend ? ' selected' : ''}>${n}</option>`).join(''); bl.onchange = () => { L.blend = bl.value; changed(); };
+    d.querySelector('.on').onchange = ev => { L.on = ev.target.checked; renderEffects(); fxPreview(); };
+    d.querySelector('.up').onclick = () => { FXL.layers.splice(i - 1, 0, FXL.layers.splice(i, 1)[0]); renderEffects(); fxPreview(); };
+    d.querySelector('.down').onclick = () => { FXL.layers.splice(i + 1, 0, FXL.layers.splice(i, 1)[0]); renderEffects(); fxPreview(); };
+    d.querySelector('.del').onclick = () => { FXL.layers.splice(i, 1); renderEffects(); fxPreview(); };
+    wrap.appendChild(d);
+  });
+  const ready = !!(RM.image && RM.size && FXL.layers.some(L => L.on));
+  $('fxSave').disabled = $('fxSaveLayer').disabled = !ready;
+  $('fxNote').textContent = !RM.image ? 'Add a picture first.' : !FXL.layers.some(L => L.on) ? 'Add a layer first.' : '';
+}
+$('fxAdd').onclick = () => { FXL.layers.unshift(fxNew($('fxAddKind').value)); renderEffects(); fxPreview(); };
+async function fxSave(layer) {
+  if (!RM.size) return;
+  if (RM.size.w * RM.size.h > 40e6) return toast('This picture is too large to apply effects to in the browser. Make a smaller copy first.');
+  $('fxSave').disabled = $('fxSaveLayer').disabled = true; $('fxNote').textContent = 'Saving…';
+  try {
+    const png = fxCompose(RM.size.w, RM.size.h, !layer).toDataURL('image/png');
+    P.generated = (await post('/api/image/save', { project: PID, image: png, label: RM.label, source: RM.image, layer,
+      names: FXL.layers.filter(L => L.on).map(L => FX_KINDS[L.kind].name) })).generated;
+    toast(layer ? 'Effect layer saved.' : 'Picture with effects saved.');
+  } catch (e) { toast(e.message); }
+  renderImageEditor();
+}
+$('fxSave').onclick = () => fxSave(false);
+$('fxSaveLayer').onclick = () => fxSave(true);
+
+/* ----- Results of every tool ----- */
+const IE_KINDS = ['removal', 'remaster', 'upscale', 'effects'];
 function renderRemovalResults() {
-  if (currentView !== 'removal') return;
-  const wrap = $('rmResults'), jobs = (P.image_jobs || []).filter(j => j.kind === 'removal' && j.status !== 'done');
-  const done = (P.generated || []).filter(g => g.kind === 'removal').sort((a, b) => (b.created || 0) - (a.created || 0));
+  if (currentView !== 'image') return;
+  const wrap = $('rmResults'), jobs = (P.image_jobs || []).filter(j => IE_KINDS.includes(j.kind) && j.status !== 'done');
+  const done = (P.generated || []).filter(g => IE_KINDS.includes(g.kind)).sort((a, b) => (b.created || 0) - (a.created || 0));
   $('rmCount').textContent = done.length ? `${done.length} in this project` : '';
-  wrap.innerHTML = jobs.length || done.length ? '' : '<span class="hint">Nothing has been removed yet.</span>';
+  wrap.innerHTML = jobs.length || done.length ? '' : '<span class="hint">Nothing made here yet.</span>';
   for (const j of jobs) {
     const d = node('div', 'result');
     d.innerHTML = j.status === 'error' ? `<div class="wait rmWait err">${esc(j.error || 'Failed')}</div><div class="bar"><span>${esc(j.label || '')}</span><span class="spacer"></span><button class="ghost small del" title="Clear">✕</button></div>`
@@ -1569,9 +1915,10 @@ function renderRemovalResults() {
     if (del) del.onclick = async () => { try { await post('/api/image_jobs/clear', { project: PID, ids: [j.id] }); P.image_jobs = P.image_jobs.filter(x => x !== j); renderRemovalResults(); } catch (e) { toast(e.message); } };
     wrap.appendChild(d);
   }
+  const modelName = id => ((RM.info || { models: [] }).models.find(m => m.id === id) || {}).name || id;
   for (const g of done) {
-    const d = node('div', 'result'), url = view(g.image), how = g.removal || {};
-    const model = how.output === 'background' ? ((RM.info || { models: [] }).models.find(m => m.id === how.model) || {}).name || how.model : '';
+    const d = node('div', 'result'), url = view(g.image), how = g.removal || g.remaster || {};
+    const model = (g.removal && how.output === 'background') || g.remaster ? modelName(how.model) : '';
     d.innerHTML = `<div class="checker"><img class="rmPic" alt="${esc(g.label || '')}" src="${url}"></div>` +
       `<div class="bar"><span>${esc(g.label || 'Picture')}${model ? ' · ' + esc(model) : ''} · ${when(g.created)}</span><span class="spacer"></span>` +
       `<button class="ghost small again" title="Work on this result next">Use as picture</button><a class="btn small" href="${url}" download="${esc(g.image)}">Download</a>` +
@@ -1599,7 +1946,7 @@ function renderRemovalResults() {
     try { rmSetPicture(await upload(f), stem(f.name).replace(/[_-]+/g, ' ')); } catch (e) { toast(e.message); }
   };
 }
-$('rmOutput').onchange = () => { RM.output = $('rmOutput').value; renderRemoval(); };
+$('rmOutput').onchange = () => { RM.output = $('rmOutput').value; renderImageEditor(); };
 $('rmModel').onchange = () => { RM.model = $('rmModel').value; renderRemoval(); };
 $('rmGrow').oninput = () => { RM.grow = +$('rmGrow').value; $('rmGrowVal').textContent = RM.grow + ' px'; };
 $('rmGo').onclick = async () => {
@@ -1611,7 +1958,7 @@ $('rmGo').onclick = async () => {
     P.image_jobs = [...(P.image_jobs || []), job];
     toast(RM.output === 'background' ? 'Background repair queued.' : 'Cut-out queued.'); poll(true);
   } catch (e) { toast(e.message); }
-  renderRemoval();
+  renderImageEditor();
 };
 
 function renderSegments() {
@@ -1743,7 +2090,7 @@ $('libPicked').onclick = () => { libPickedOnly = true; $('libPicked').classList.
 /* ---------- live progress from ComfyUI ---------- */
 const prog = {};   // prompt_id -> { pass, value, max }
 function findResult(pid) { for (const s of P.segments) for (const r of (s.results || [])) if (r.prompt_id === pid) return r; return (P.image_jobs || []).find(j => j.prompt_id === pid) || null; }
-function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'removal') renderRemovalResults(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
+function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'image') renderRemovalResults(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
 
 function onProgress(d) {
   const r = findResult(d.prompt_id); if (!r) return;

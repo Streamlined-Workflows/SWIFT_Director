@@ -160,29 +160,35 @@ def build_background(settings, seed=1, prefix="storyboard/removal"):
     vae = add("VAELoader", vae_name=model["files"]["vae"])
     encoded = add("VAEEncode", pixels=add("ImageScale", image=picture, upscale_method="lanczos", width=w, height=h, crop="disabled"), vae=vae)
     latent = add("EmptyFlux2LatentImage", width=w, height=h, batch_size=1)
-    prompt = repair_prompt(settings["model"], settings.get("text"))
-    if settings["model"] == "flux3_klein":
-        # As Comfy's FLUX 3 Image Klein (distilled) editing template: 16 steps, cfg 1, euler / simple, the picture as reference.
-        unet = add("UNETLoader", unet_name=model["files"]["diffusion_models"], weight_dtype="default")
-        clip = add("CLIPLoader", clip_name=model["files"]["text_encoders"], type="flux3", device="default")
-        text = add("CLIPTextEncode", clip=clip, text=prompt)
-        positive = add("ReferenceLatent", conditioning=text, latent=encoded)
-        sampled = add("KSampler", model=unet, seed=seed, steps=model["steps"], cfg=1.0, sampler_name="euler", scheduler="simple",
-                      positive=positive, negative=add("ConditioningZeroOut", conditioning=text), latent_image=latent, denoise=1.0)
-    else:
-        # As workflows.build_fix, the inpaint the rest of SWIFT Director uses.
-        unet = add("UNETLoader", unet_name=model["files"]["diffusion_models"], weight_dtype="default")
-        lora = add("LoraLoaderModelOnly", lora_name=model["files"]["loras"], strength_model=1.0, model=unet)
-        clip = add("CLIPLoader", clip_name=model["files"]["text_encoders"], type="flux2", device="default")
-        cond = add("FluxGuidance", conditioning=add("CLIPTextEncode", clip=clip, text=prompt), guidance=4.0)
-        cond = add("ReferenceLatent", conditioning=cond, latent=encoded)
-        sampled = add("SamplerCustomAdvanced", noise=add("RandomNoise", noise_seed=seed), guider=add("BasicGuider", model=lora, conditioning=cond),
-                      sampler=add("KSamplerSelect", sampler_name="euler"), sigmas=add("Flux2Scheduler", steps=model["steps"], width=w, height=h),
-                      latent_image=latent)
-    made = add("ImageScale", image=add("VAEDecode", samples=sampled, vae=vae), upscale_method="lanczos", width=W, height=H, crop="disabled")
+    made = sample(add, settings["model"], repair_prompt(settings["model"], settings.get("text")), encoded, latent, vae, seed, w, h)
+    made = add("ImageScale", image=made, upscale_method="lanczos", width=W, height=H, crop="disabled")
     add("SaveImage", images=add("ImageCompositeMasked", destination=picture, source=made, x=0, y=0, resize_source=False, mask=seam),
         filename_prefix=prefix)
     return nodes
+
+
+def sample(add, mid, prompt, encoded, latent, vae, seed, w, h):
+    """The repair model's part of a graph: the picture as its reference, the prompt, and a fresh frame of w x h.
+    -> the decoded picture. Shared by Asset Removal and Remaster."""
+    model = BY_MODEL[mid]
+    unet = add("UNETLoader", unet_name=model["files"]["diffusion_models"], weight_dtype="default")
+    if mid == "flux3_klein":
+        # As Comfy's FLUX 3 Image Klein (distilled) editing template: 16 steps, cfg 1, euler / simple.
+        clip = add("CLIPLoader", clip_name=model["files"]["text_encoders"], type="flux3", device="default")
+        text = add("CLIPTextEncode", clip=clip, text=prompt)
+        sampled = add("KSampler", model=unet, seed=seed, steps=model["steps"], cfg=1.0, sampler_name="euler", scheduler="simple",
+                      positive=add("ReferenceLatent", conditioning=text, latent=encoded), negative=add("ConditioningZeroOut", conditioning=text),
+                      latent_image=latent, denoise=1.0)
+    else:
+        # As workflows.build_fix, the FLUX.2 [dev] edit the rest of SWIFT Director uses.
+        lora = add("LoraLoaderModelOnly", lora_name=model["files"]["loras"], strength_model=1.0, model=unet)
+        clip = add("CLIPLoader", clip_name=model["files"]["text_encoders"], type="flux2", device="default")
+        cond = add("ReferenceLatent", conditioning=add("FluxGuidance", conditioning=add("CLIPTextEncode", clip=clip, text=prompt), guidance=4.0),
+                   latent=encoded)
+        sampled = add("SamplerCustomAdvanced", noise=add("RandomNoise", noise_seed=seed), guider=add("BasicGuider", model=lora, conditioning=cond),
+                      sampler=add("KSamplerSelect", sampler_name="euler"), sigmas=add("Flux2Scheduler", steps=model["steps"], width=w, height=h),
+                      latent_image=latent)
+    return add("VAEDecode", samples=sampled, vae=vae)
 
 
 def readiness(files, clip_types, has_nodes):

@@ -29,7 +29,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_each_tab_keeps_only_what_it_uses(self):
         expect = {"storyboard": (0, 1), "identity": (0, 1), "assist": (0, 0), "assets": (0, 0), "projects": (1, 1), "library": (1, 1), "lore": (1, 1),
-                  "removal": (0, 1)}
+                  "image": (0, 1)}
         for view, (comfy_freed, llm_unloaded) in expect.items():
             comfy, self.unloads = Comfy(), 0
             usage.release_for_view(comfy, view)

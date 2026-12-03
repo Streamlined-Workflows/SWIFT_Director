@@ -26,6 +26,7 @@ import assist
 import config
 import editing
 import removal
+import imageedit
 import generator
 import reference
 import lore
@@ -1187,6 +1188,71 @@ def removal_start(pid, payload):
                                    steps=steps, removal={k: settings[k] for k in ("output", "model", "grow", "text", "width", "height")})}
 
 
+# ---------- Image Editor: Remaster, Upscale, Effects (Asset Removal is above) ----------
+
+def image_info():
+    """Everything the Image Editor tab offers right now: its tools, and what each can run."""
+    return {"tools": imageedit.TOOLS, "removal": removal_info(), "upscale_models": upscale_models(), "factors": imageedit.FACTORS,
+            "longest": imageedit.LONGEST, "feather": imageedit.FEATHER}
+
+
+def data_png(data_url, what, size=None):
+    """PNG bytes from a data URL the page sent, checked. -> bytes"""
+    try:
+        data = base64.b64decode(str(data_url or "").split(",", 1)[-1], validate=True)
+    except (ValueError, TypeError):
+        data = b""
+    imageedit.check_png(data, what, size)
+    return data
+
+
+def image_remaster(pid, payload):
+    """Queue a Remaster: the painted (and/or the subject's) areas kept, everything else redrawn as the prompt says."""
+    info = removal_info()
+    ready = {m["id"] for m in info["models"] if m["ready"]}
+    settings = imageedit.clean_remaster(payload, ready)
+    if settings["subject"] and not info["birefnet"]["ready"]:
+        raise ValueError("Keep the subject needs BiRefNet. " + info["birefnet"]["why"])
+    mask = data_png(payload.get("mask"), "painted mask", settings["given"]) if settings["painted"] else None
+    with LOCK:
+        project = load_project(pid)
+        mask_file = comfy_upload(f"remaster_{pid}_{new_id()}_keep.png", mask) if mask else None
+        threading.Thread(target=assist.unload, daemon=True).start()
+        graph = lambda seed, prefix: imageedit.build_remaster(settings, mask_file, seed, prefix)
+        return {"job": queue_still(project, settings["prompt"], [], "remaster", graph=graph, missing="A model file Remaster needs is not on the server yet. ",
+                                   kind="remaster", source=settings["image"], label=imageedit.label("remaster", settings, payload.get("label")),
+                                   steps=removal.BY_MODEL[settings["model"]]["steps"],
+                                   remaster={k: settings[k] for k in ("model", "subject", "painted", "feather", "prompt", "keep", "width", "height")})}
+
+
+def image_upscale(pid, payload):
+    """Queue a larger copy of a picture."""
+    settings = imageedit.clean_upscale(payload, upscale_models())
+    with LOCK:
+        project = load_project(pid)
+        graph = lambda seed, prefix: imageedit.build_upscale(settings, prefix)
+        return {"job": queue_still(project, "", [], "upscale", graph=graph, missing="That upscaling model is not on the server. ",
+                                   kind="upscale", source=settings["image"], label=imageedit.label("upscale", settings, payload.get("label")),
+                                   steps=None, upscale=settings)}
+
+
+def image_save(pid, payload):
+    """File a picture the page made itself (Effects flattens its layers in the browser) as a result of this project."""
+    data = data_png(payload.get("image"), "picture with effects")
+    source = str(payload.get("source") or "")[:200]
+    layer = bool(payload.get("layer"))
+    with LOCK:
+        project = load_project(pid)
+        gid = new_id()
+        name = comfy_upload(f"effects_{pid}_{gid}{'_layer' if layer else ''}.png", data)
+        label = ("Effect layer · " if layer else "Effects · ") + str(payload.get("label") or "Picture")[:60]
+        entry = {"id": gid, "image": name, "kind": "effects", "created": time.time(), "source": source, "label": label,
+                 "effects": {"layer": layer, "names": [str(n)[:40] for n in (payload.get("names") or [])][:20]}}
+        project.setdefault("generated", []).append(entry)
+        save_project(project, touch=False)
+        return {"generated": project["generated"], "entry": entry}
+
+
 def release_waiting(project):
     """Start any held renders whose starting picture is now known. Returns True if anything changed. Call with LOCK held."""
     changed = False
@@ -1893,6 +1959,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(edit_info())
             if url.path == "/api/removal/info":
                 return self.send_json(removal_info())
+            if url.path == "/api/image/info":
+                return self.send_json(image_info())
             if url.path == "/api/assist/vocals":
                 body = assist_vocals(query.get("project", [""])[0], query.get("part", [""])[0])
                 if body is None:
@@ -2083,6 +2151,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(edit_start(pid, payload))
             if path == "/api/removal/start":
                 return self.send_json(removal_start(pid, payload))
+            if path == "/api/image/remaster":
+                return self.send_json(image_remaster(pid, payload))
+            if path == "/api/image/upscale":
+                return self.send_json(image_upscale(pid, payload))
+            if path == "/api/image/save":
+                return self.send_json(image_save(pid, payload))
             if path == "/api/result/delete":
                 with LOCK:
                     project = load_project(pid)
