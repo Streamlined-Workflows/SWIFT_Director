@@ -397,14 +397,27 @@ window.AssetGenerator = (function () {
   async function library(choose, already, from) {
     closeLibrary();
     const src = from || host;                             // `from` lets another tab use the same picker: { pid, view(name) -> url }
-    picker = el(`<div class="ag-modal" role="dialog" aria-modal="true" aria-label="Apply from Library"><div class="ag-modalbox">
+    /* Two columns on a computer: the pictures on the left (2/3), a large preview of the one under the pointer on the right
+       (1/3). On a phone the preview column is hidden by the stylesheet and the picker is one column, as before. */
+    picker = el(`<div class="ag-modal" role="dialog" aria-modal="true" aria-label="Apply from Library"><div class="ag-modalbox ag-libpick"><div class="ag-libleft">
       <div class="ag-modalhead"><h2>Apply from Library</h2><input class="ag-find" type="search" placeholder="Filter by name" aria-label="Filter by name"><span class="ag-grow"></span><button class="small ghost ag-close" type="button" title="Close">✕</button></div>
-      <p class="hint">Pictures this project already has. Click one to ${from ? 'add it' : 'use it as the reference'}. Nothing is copied or changed.</p><div class="ag-libbody"><p class="hint">Loading…</p></div></div></div>`);
+      <p class="hint">Pictures this project already has. Click one to ${from ? 'add it' : 'use it as the reference'}. Nothing is copied or changed.</p><div class="ag-libbody"><p class="hint">Loading…</p></div></div>
+      <aside class="ag-libpreview" aria-live="polite"><div class="ag-libbig"><p class="hint">Point at a picture to see it larger here.</p></div><div class="ag-libcap"></div></aside></div></div>`);
     picker.onpointerdown = ev => { if (ev.target === picker) closeLibrary(); };
     picker.querySelector('.ag-close').onclick = closeLibrary;
     const home = !from && root && root.isConnected ? root.querySelector('.ag') : null;
     if (home) home.append(picker); else { floating = el('<div class="ag ag-floating"></div>'); floating.append(picker); document.body.append(floating); }
     const body = picker.querySelector('.ag-libbody'), find = picker.querySelector('.ag-find');
+    const big = picker.querySelector('.ag-libbig'), cap = picker.querySelector('.ag-libcap');
+    let previewed = '';
+    const preview = p => {
+      if (!p || p.image === previewed) return;
+      previewed = p.image;
+      const img = el(`<img alt="${esc(p.label)}" src="${esc(src.view(p.image))}">`);
+      big.replaceChildren(img);
+      cap.innerHTML = `<b>${esc(p.label)}</b><span class="hint">${esc(p.group)}<span class="ag-libsize"></span></span>`;
+      img.onload = () => { if (previewed === p.image) cap.querySelector('.ag-libsize').textContent = ` · ${img.naturalWidth} x ${img.naturalHeight}`; };
+    };
     let all = [];
     try { all = (await call('GET', '/library?project=' + encodeURIComponent(src.pid))).pictures; } catch (e) { body.innerHTML = '<p class="hint">' + esc(e.message) + '</p>'; return; }
     if (!picker) return;
@@ -418,10 +431,12 @@ window.AssetGenerator = (function () {
         list.filter(p => p.group === group).forEach(p => {
           const used = already.includes(p.image), b = el(`<button class="ag-libitem${used ? ' ag-libused' : ''}" type="button" title="${esc(p.label)}"${used ? ' disabled' : ''}><img loading="lazy" alt="" src="${esc(src.view(p.image))}"><span>${esc(p.label)}</span>${used ? `<i>already ${from ? 'added' : 'a reference'} here</i>` : ''}</button>`);
           b.onclick = () => { closeLibrary(); choose(p.image, p.label); };
+          b.onpointerenter = b.onfocus = () => preview(p);
           grid.append(b);
         });
         body.append(el(`<h3>${esc(group)} <span class="hint">${list.filter(p => p.group === group).length}</span></h3>`), grid);
       });
+      if (!list.some(p => p.image === previewed)) { previewed = ''; preview(list[0]); }          // something is always in view
     };
     find.oninput = show; show(); find.focus();
   }

@@ -46,6 +46,21 @@
 .ag .ag-modalbox { width:min(1040px, 100%); max-height:90vh; overflow:auto; padding:20px; background:var(--swift-surface); border:1px solid var(--swift-ring-strong); border-radius:var(--swift-radius-2xl, 16px); }
 .ag .ag-modalhead { display:flex; gap:12px; align-items:center; flex-wrap:wrap; } .ag .ag-modalhead h2 { margin:0; } .ag .ag-find { width:220px; }
 .ag .ag-libbody h3 { margin:16px 0 8px; font-size:14px; color:var(--swift-text-strong); }
+/* Apply from Library on a computer: pictures on the left (2/3), a large preview on the right (1/3). On a phone: one column, no preview. */
+.ag .ag-modalbox.ag-libpick { width:min(1500px, 100%); height:90vh; overflow:hidden; display:grid; grid-template-columns:2fr 1fr; gap:20px; }
+.ag .ag-libleft { min-height:0; min-width:0; overflow:auto; padding-right:6px; }
+.ag .ag-libpreview { min-height:0; display:grid; grid-template-rows:1fr auto; gap:10px; padding-left:20px; border-left:1px solid var(--swift-border); }
+.ag .ag-libbig { min-height:0; display:grid; place-items:center; border-radius:var(--swift-radius-lg); overflow:hidden;
+  background-color:#d9dce1; background-image:linear-gradient(45deg,#b9bec6 25%,transparent 25%,transparent 75%,#b9bec6 75%),linear-gradient(45deg,#b9bec6 25%,transparent 25%,transparent 75%,#b9bec6 75%);
+  background-size:18px 18px; background-position:0 0,9px 9px; }
+.ag .ag-libbig img { max-width:100%; max-height:100%; object-fit:contain; display:block; }
+.ag .ag-libbig .hint { color:#2a2f36; padding:16px; text-align:center; }
+.ag .ag-libcap { display:grid; gap:2px; } .ag .ag-libcap b { color:var(--swift-text-strong); overflow-wrap:anywhere; }
+@media (max-width:760px) {
+  .ag .ag-modalbox.ag-libpick { display:block; height:auto; max-height:90vh; overflow:auto; }
+  .ag .ag-libleft { overflow:visible; padding-right:0; }
+  .ag .ag-libpreview { display:none; }
+}
 .ag .ag-libgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; }
 .ag .ag-libitem { display:grid; gap:4px; padding:6px; text-align:left; border:1px solid var(--swift-border); border-radius:var(--swift-radius-lg); background:var(--swift-base); cursor:pointer; }
 .ag .ag-libitem:hover:not(:disabled), .ag .ag-libitem:focus-visible { border-color:var(--swift-green); }
