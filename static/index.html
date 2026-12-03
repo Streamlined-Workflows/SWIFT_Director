@@ -91,9 +91,16 @@
   .seg-body { display:grid; grid-template-columns:150px 150px 1fr; gap:14px; }
   @media (max-width:900px) { .seg-body { grid-template-columns:1fr 1fr; } .seg-body .promptcol { grid-column:1 / -1; } }
   .shot { border:1px dashed var(--line); border-radius:8px; padding:6px; text-align:center; }
+  .shot { position:relative; }
   .shot img { width:100%; height:78px; object-fit:cover; border-radius:5px; display:block; margin-bottom:6px; background:var(--bg); }
   .shot .empty { height:78px; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:12px; background:var(--bg); border-radius:5px; margin-bottom:6px; }
-  .shot select { width:100%; font-size:12px; padding:4px; }
+  .shot button.shotpick { display:block; width:100%; padding:0; margin:0; border:1px solid transparent; border-radius:6px; background:none; cursor:pointer; }
+  .shot button.shotpick:hover, .shot button.shotpick:focus-visible, .shot button.shotpick[aria-expanded=true] { border-color:var(--swift-green); }
+  .shot button.shotpick:hover .empty { color:var(--text); }
+  .shot button.shotpick img, .shot button.shotpick .empty { margin-bottom:0; }
+  .shot .shotmenu { position:absolute; left:6px; right:6px; top:calc(100% - 6px); z-index:8; display:grid; gap:6px; padding:8px; background:var(--panel); border:1px solid var(--swift-ring-strong); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+  .shot .shotmenu[hidden] { display:none; }
+  .shot > .hint { margin-top:4px; }
   .shot.inherited img { opacity:.75; outline:2px dashed var(--accent2); outline-offset:-2px; }
   .toggle { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
   .toggle button { border:none; border-radius:0; background:none; color:var(--dim); }
@@ -1481,19 +1488,39 @@ function shotBox(seg, key, label, inherited, firstText) {
     off.innerHTML = `<label>${label}</label><div class="empty">not used</div><div class="hint">Singing on InfiniteTalk has no end shot. An H3 video model can use one.</div>`;
     return off;
   }
-  const own = seg[key], img = own || inherited || null;
-  const opt = (image, text) => `<option value="${esc(image)}" ${image === own ? 'selected' : ''}>${esc(text)}</option>`;
-  const actorOpts = P.actors.filter(a => a.views.length).map(a => `<optgroup label="${esc(a.name || 'Actor')}">` + a.views.map((v, i) => opt(v.image, v.label || 'View ' + (i + 1))).join('') + '</optgroup>').join('');
-  const photoOpts = P.photos.length ? '<optgroup label="Photos">' + P.photos.map(ph => opt(ph.image, ph.name)).join('') + '</optgroup>' : '';
+  /* The picture is the control: clicking it opens a small menu to upload a picture or apply one from the library, and, once
+     the segment has its own picture, to open it in the viewer (and from there the Image Editor) or clear it. */
+  const own = seg[key], img = own || inherited || null, name = `${seg.name || 'Segment'} · ${label}`;
   const box = document.createElement('div'); box.className = 'shot' + (!own && inherited ? ' inherited' : '');
-  const first = own ? (firstText ? 'Clear (continue from previous)' : 'Clear') : (firstText || 'Choose a still…');
-  box.innerHTML = `<label>${label}</label>` + (img ? `<img src="${view(img)}" alt="">` : `<div class="empty">none</div>`) +
-    `<select><option value="">${first}</option>${actorOpts}${photoOpts}<option value="__upload">Upload new photo…</option></select><input type="file" accept="image/*" hidden>`;
-  const sel = box.querySelector('select'), file = box.querySelector('input');
-  sel.onchange = () => { if (sel.value === '__upload') return file.click(); seg[key] = sel.value || null; renderSegments(); dirty(); };
+  box.innerHTML = `<label>${label}</label><button type="button" class="shotpick" aria-haspopup="true" aria-expanded="false" title="${own ? 'Change or open this picture' : 'Choose a picture'}">` +
+    (img ? `<img src="${view(img)}" alt="${esc(name)}">` : `<span class="empty">+ Add picture</span>`) + `</button>` +
+    `<div class="shotmenu" role="menu" hidden><button type="button" class="small sm-up" role="menuitem">Upload</button><button type="button" class="small sm-lib" role="menuitem">Apply from Library</button>` +
+    (own ? `<button type="button" class="small sm-open" role="menuitem">Open</button><button type="button" class="small ghost sm-clear" role="menuitem">${firstText ? 'Clear (continue from previous)' : 'Clear'}</button>` : '') + `</div>` +
+    (!own && firstText ? `<div class="hint">${esc(firstText)}</div>` : '') + `<input type="file" accept="image/*" hidden>`;
+  const pickBtn = box.querySelector('.shotpick'), menu = box.querySelector('.shotmenu'), file = box.querySelector('input');
+  const shut = () => { menu.hidden = true; pickBtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); };
+  const away = ev => { if (!box.contains(ev.target)) shut(); };
+  pickBtn.onclick = () => {
+    if (!menu.hidden) return shut();
+    document.querySelectorAll('.shotmenu:not([hidden])').forEach(m => m.closest('.shot').querySelector('.shotpick').click());   // one menu at a time
+    menu.hidden = false; pickBtn.setAttribute('aria-expanded', 'true'); menu.querySelector('button').focus();
+    document.addEventListener('pointerdown', away, true);
+  };
+  box.onkeydown = ev => { if (ev.key === 'Escape' && !menu.hidden) { shut(); pickBtn.focus(); } };
+  const set = image => { seg[key] = image || null; renderSegments(); dirty(); };
+  box.querySelector('.sm-up').onclick = () => { shut(); file.click(); };
+  box.querySelector('.sm-lib').onclick = () => { shut();
+    if (!window.AssetGenerator || !AssetGenerator.pickFromLibrary) return toast('The library could not be opened. Reload the page.');
+    AssetGenerator.pickFromLibrary({ pid: PID, view }, image => set(image), own ? [own] : []); };
+  const open = box.querySelector('.sm-open');
+  if (open) open.onclick = () => { shut(); openViewer(view(own), name, { where: 'Storyboard', label: name, find: () => {
+    const s = P.segments.find(x => x.id === seg.id);
+    return s && { now: s[key], put: image => { s[key] = image; dirty(); } };
+  } }); };
+  const clear = box.querySelector('.sm-clear'); if (clear) clear.onclick = () => { shut(); set(null); };
   file.onchange = async () => {
     const f = file.files[0]; if (!f) return;
-    try { const name = await upload(f); P.photos.push({ id: uid(), name: stem(f.name), image: name }); seg[key] = name; renderSegments(); dirty(); }
+    try { const name = await upload(f); P.photos.push({ id: uid(), name: stem(f.name), image: name }); set(name); }
     catch (err) { toast(err.message); }
   };
   return box;
