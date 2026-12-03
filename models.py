@@ -47,6 +47,8 @@ KJ = "Kijai/WanVideo_comfy"
 FLUX2 = "Comfy-Org/flux2-dev"
 LTX = "Lightricks/LTX-2.5"
 H3 = "Comfy-Org/MiniMax-H3"
+BIREFNET = "Comfy-Org/BiRefNet"
+KLEIN3 = "black-forest-labs/flux-3-image-klein-comfy"
 
 GROUPS = [
     ("story", "Story clips", "Wan 2.1. Used whenever a segment is set to Story, and as the base of every Singing clip."),
@@ -59,6 +61,8 @@ GROUPS = [
     ("h3", "MiniMax H3 (internal use only)", "Makes picture and sound together. Used when a Story segment's video model is set to MiniMax H3. "
      "Its licence does not cover the United States; SWIFT runs it under MiniMax's individual interim permission of 2 December 2026 "
      "(reference MM-20261202-84721). Nothing made with it is published or shown outside SWIFT until their formal written authorization arrives."),
+    ("removal", "Asset Removal", "BiRefNet finds the subject of a picture; FLUX 3 Image Klein paints in the background where the subject was. "
+     "Klein also uses the FLUX.2 VAE listed under Stills. Nothing is downloaded until you press Download."),
     ("ltx", "LTX-2.5 (installed for testing)", "Not used by SWIFT Director yet. Listed so it stays current while we evaluate it as the next video engine."),
 ]
 
@@ -156,6 +160,20 @@ CATALOG = [
     dict(id="h3_turbo", group="h3", name="MiniMax H3 8-step speed-up (LoRA)", file="minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
          folder="loras", repos=[H3], optional=True,
          use="Lets MiniMax H3 finish in 8 steps where it would take 20. Used when a segment's video model is MiniMax H3 fast."),
+    # ---- Asset Removal ----
+    dict(id="birefnet", group="removal", name="BiRefNet background removal", file="birefnet.safetensors", folder="background_removal",
+         repos=[BIREFNET], optional=True, licence="MIT (commercial use allowed)", maker="Zheng Peng et al.; packaged by Comfy-Org",
+         use="Looks at a picture and marks what its subject is. Asset Removal uses that mask two ways: as the subject's transparency, "
+             "or, grown a little past the edge, as the area the repair model paints in."),
+    dict(id="klein3", group="removal", name="FLUX 3 Image Klein (distilled, 8-bit)", file="flux3-image-klein-int8-convrot.safetensors",
+         folder="diffusion_models", repos=[KLEIN3], optional=True,
+         licence="FLUX Kommunity License (free commercial use under $5 million yearly revenue)", maker="Black Forest Labs",
+         use="Repairs the background in Asset Removal: it paints in what was behind the subject, matching the rest of the picture. "
+             "16 steps a picture."),
+    dict(id="klein3_text", group="removal", name="Qwen3-VL 4B text encoder for FLUX 3 Image Klein", file="qwen3vl_4b_int8_convrot.safetensors",
+         folder="text_encoders", repos=[KLEIN3], optional=True,
+         licence="Comes with FLUX 3 Image Klein", maker="Alibaba; packaged by Black Forest Labs",
+         use="Reads the repair instruction for FLUX 3 Image Klein."),
     # ---- LTX-2.5 ----
     dict(id="ltx_model", group="ltx", name="LTX-2.5 22B distilled", file="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
          folder="diffusion_models", repos=[LTX], optional=True,

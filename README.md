@@ -34,6 +34,7 @@ It runs as a Docker container named `swift-director` that starts on boot (with `
 | `app.py` | Web server (Python standard library only). Stores projects, forwards uploads and media to ComfyUI, queues renders, reports system load. |
 | `workflows.py` | Builds the ComfyUI job for each segment. |
 | `assist.py` | Assisted Storyboard: cut points, lyric matching and story prompts for the language model. |
+| `removal.py` | Asset Removal: the ComfyUI jobs that cut a subject out of a picture, or take it out and repair the background. |
 | `assist-service/` | Song analysis container (lyrics and beats). Built and started by `run.sh`. |
 | `static/index.html` | The page. |
 
@@ -49,6 +50,7 @@ which stays here.
 | Projects | Every saved project. Open, rename, duplicate or delete one; each keeps its own timeline, assets and clips |
 | Assets | The open project's actors, photos and audio. An actor is one character with a name, a description and any number of views (stills); photos are loose reference stills |
 | Asset Generator | Make pictures outside the storyboard. **Image Generation**: one prompt and up to four reference pictures. **Depth Generation**: a background, middle ground and foreground made separately, one of each applied, then redrawn as one picture. Any result can be saved to Assets as a scene asset or prop |
+| Asset Removal | Split a picture: the subject on its own (transparent background), or the background with the subject taken out and repaired. See [Asset Removal](#asset-removal) |
 | Library | Every video rendered in the open project, with download links |
 | Audio Lab | A multi-track audio timeline for the open project: import sounds, arrange, trim and split clips, mix with effects, and export a finished file |
 | Lore | Long background text about a setting (world, factions, people, technology, look). Each entry can be tagged to any number of storyboards |
@@ -108,6 +110,33 @@ A tab for work done to a clip after it has been rendered. Each tool makes a new 
 - **Not yet run on the render server.** The node names come from ComfyUI's source, not from a run. Models that redraw frames one at a time can flicker slightly between frames.
 
 Adding a tool means one entry in `editing.TOOLS`, a function that builds its graph, and its controls on the tab.
+
+## Asset Removal
+
+A tab that splits a picture in two. Add a picture (Upload, or Apply from Library), choose what to **Produce**, and press the button. The picture you start from is never changed; each result is a new picture in the project's library, so it can be used anywhere a picture is asked for, or put back in as the next picture with **Use as picture**.
+
+- **Subject**: the subject on its own, on a transparent background, at the picture's own size. A PNG with an alpha channel.
+- **Repaired Background**: the subject taken out and the hole painted in. Choose the **Repair model**:
+  - **FLUX 3 Image Klein** (the default): distilled, 8-bit, 16 steps. FLUX Kommunity License: free commercial use while yearly revenue is under $5 million.
+  - **FLUX.2 [dev]**: the model the rest of SWIFT Director uses. Non-commercial: internal use only.
+- **Mask edge** (0 to 64 pixels, 16 to start) is how far past the subject's edge the repair reaches. Raise it when an outline or a shadow is left behind. **What belongs there** is optional: a few words on what should be in the hole.
+
+How it works. BiRefNet looks at the picture and makes a mask of the subject. For the Subject, that mask becomes the picture's transparency. For the Background, the mask is hardened (anything BiRefNet is 30% sure of counts, so hair and soft edges go too), grown by the mask edge, and the subject is painted out in flat grey so the repair model never sees it. The model paints only inside the mask, and its result is pasted back through the same mask, so every pixel outside it is exactly what it was. Pictures over about 4 megapixels are repaired at 4 megapixels.
+
+It uses ComfyUI's own nodes only: `LoadBackgroundRemovalModel` and `RemoveBackground` (ComfyUI v0.21.0 and later), `ThresholdMask`, `GrowMask`, `InvertMask`, `JoinImageWithAlpha`, `EmptyImage`, `ImageCompositeMasked`, `SetLatentNoiseMask`, `ReferenceLatent`, and the FLUX loaders and samplers. FLUX 3 Image Klein needs ComfyUI **v0.41.0 or later**; on an older ComfyUI the tab says so and offers FLUX.2 [dev] only. To update: `./comfy-update.sh check v0.47.1`, then `./comfy-update.sh apply v0.47.1`.
+
+Models, all under System status, AI models, **Asset Removal** (nothing downloads until you press Download):
+
+| File | Folder | From | Licence |
+|---|---|---|---|
+| `birefnet.safetensors` | `background_removal` | Comfy-Org/BiRefNet | MIT |
+| `flux3-image-klein-int8-convrot.safetensors` | `diffusion_models` | black-forest-labs/flux-3-image-klein-comfy | FLUX Kommunity License |
+| `qwen3vl_4b_int8_convrot.safetensors` | `text_encoders` | black-forest-labs/flux-3-image-klein-comfy | comes with Klein |
+| `flux2-vae.safetensors` | `vae` | already listed under Stills | |
+
+Bria's RMBG-2.0 is deliberately not used: its weights are non-commercial.
+
+**State:** every graph was checked against ComfyUI's own validation (the current source, with placeholder model files) on 2026-12-03, and all were accepted. None has been run with the real weights on the render server yet.
 
 ## MiniMax H3 (internal use only)
 

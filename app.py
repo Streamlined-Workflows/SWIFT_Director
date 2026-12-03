@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import assist
 import config
 import editing
+import removal
 import generator
 import reference
 import lore
@@ -337,6 +338,7 @@ def refresh_statuses(pid):
                         # What a Reference Generation picture was made for goes with the picture, so it is still known after the
                         # page has cleared the finished job.
                         **({"ref": {k: res.get(k) for k in reference.JOB_FIELDS if res.get(k) is not None}} if res.get("kind") == "ref" else {}),
+                        **({"removal": res.get("removal")} if res.get("kind") == "removal" else {}),
                         "label": f"{actor.get('name') or 'Actor'} · {res.get('label')}" if actor
                                  else f"{res['owner']} · {res.get('label')}" if res.get("owner") else res.get("label") or "Picture"})
                 except (OSError, ValueError, KeyError) as e:
@@ -567,8 +569,9 @@ def image_fix(pid, image, mask, text, width, height, label, refs=None):
                                    actor_id=actor["id"] if actor else None, fix=text)}
 
 
-def queue_still(project, prompt, refs, stem, graph=None, **fields):
-    """Queue one FLUX.2 image and record it on the project. Call with LOCK held. `graph(seed, prefix)` overrides the standard graph."""
+def queue_still(project, prompt, refs, stem, graph=None, missing="The FLUX.2 image model files are not on the server yet. ", **fields):
+    """Queue one FLUX.2 image and record it on the project. Call with LOCK held. `graph(seed, prefix)` overrides the standard graph;
+    `missing` starts the message shown when ComfyUI does not have a model file the graph names."""
     rid = new_id()
     seed = random.randint(1, 2**31 - 1)
     stem = f"{stem}_{rid}"
@@ -578,7 +581,7 @@ def queue_still(project, prompt, refs, stem, graph=None, **fields):
     if reply.get("_http_error") or reply.get("node_errors") or not reply.get("prompt_id"):
         detail = json.dumps(reply.get("node_errors") or reply.get("error") or reply)
         if "not in" in detail and ".safetensors" in detail:
-            raise ValueError("The FLUX.2 image model files are not on the server yet. " + detail[:300])
+            raise ValueError(missing + detail[:300])
         raise ValueError("ComfyUI rejected the image job: " + detail[:500])
     job = {"id": rid, "prompt_id": reply["prompt_id"], "status": "queued", "seed": seed, "created": time.time(),
            "save_as": stem + ".png", "steps": workflows.IMAGE_STEPS, "passes": 1, **fields}
@@ -1130,6 +1133,58 @@ def edit_start(pid, payload):
             made["last_image"] = source["last_image"]          # the picture is the same, so the next segment continues as before
         seg.setdefault("results", []).append(made)
         return save_project(project, touch=False)
+
+
+# ---------- Asset Removal: the subject on its own, or the background without it ----------
+
+def comfy_list(path):
+    """A list ComfyUI answers with, or [] when it cannot be asked or does not know the path."""
+    try:
+        found = comfy_json(path, timeout=10)
+    except OSError:
+        return []
+    return [str(f) for f in found] if isinstance(found, list) else []
+
+
+def removal_info():
+    """What Asset Removal can offer right now: its outputs, and which repair models this ComfyUI can run with the files it has."""
+    folders = {f: comfy_list("/models/" + f) for f in ("background_removal", "diffusion_models", "text_encoders", "vae", "loras")}
+    try:
+        clip = comfy_json("/object_info/CLIPLoader", timeout=10).get("CLIPLoader") or {}
+        types = list((clip.get("input", {}).get("required", {}).get("type") or [[]])[0])
+        has_nodes = "RemoveBackground" in comfy_json("/object_info/RemoveBackground", timeout=10)
+        reached = True
+    except (OSError, AttributeError, TypeError, IndexError):
+        types, has_nodes, reached = [], False, False
+    ready = removal.readiness(folders, types, has_nodes)
+    if not reached:
+        why = "ComfyUI could not be reached. Check System status."
+        ready["birefnet"] = {"ready": False, "why": why}
+        for m in ready["models"]:
+            m.update(ready=False, why=why)
+    return {"outputs": removal.OUTPUTS, "default_model": removal.DEFAULT_MODEL, "grow": removal.GROW,
+            "max_area": removal.MAX_AREA, **ready}
+
+
+def removal_start(pid, payload):
+    """Queue one Asset Removal job on a picture. The result is filed with the project's generated pictures."""
+    info = removal_info()
+    if not info["birefnet"]["ready"]:
+        raise ValueError(info["birefnet"]["why"])
+    settings = removal.clean(payload, {m["id"] for m in info["models"] if m["ready"]})
+    with LOCK:
+        project = load_project(pid)
+        threading.Thread(target=assist.unload, daemon=True).start()      # the language model gives its memory back
+        if settings["output"] == "subject":
+            graph = lambda seed, prefix: removal.build_subject(settings["image"], prefix)
+            prompt, steps = "", None
+        else:
+            graph = lambda seed, prefix: removal.build_background(settings, seed, prefix)
+            prompt, steps = removal.repair_prompt(settings["model"], settings["text"]), removal.BY_MODEL[settings["model"]]["steps"]
+        stem = "removal_" + settings["output"]
+        return {"job": queue_still(project, prompt, [], stem, graph=graph, missing="A model file Asset Removal needs is not on the server yet. ",
+                                   kind="removal", source=settings["image"], label=removal.label(settings, payload.get("label")),
+                                   steps=steps, removal={k: settings[k] for k in ("output", "model", "grow", "text", "width", "height")})}
 
 
 def release_waiting(project):
@@ -1836,6 +1891,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(launcher_manifest())
             if url.path == "/api/edit/info":
                 return self.send_json(edit_info())
+            if url.path == "/api/removal/info":
+                return self.send_json(removal_info())
             if url.path == "/api/assist/vocals":
                 body = assist_vocals(query.get("project", [""])[0], query.get("part", [""])[0])
                 if body is None:
@@ -2024,6 +2081,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(render_all(pid))
             if path == "/api/edit/start":
                 return self.send_json(edit_start(pid, payload))
+            if path == "/api/removal/start":
+                return self.send_json(removal_start(pid, payload))
             if path == "/api/result/delete":
                 with LOCK:
                     project = load_project(pid)

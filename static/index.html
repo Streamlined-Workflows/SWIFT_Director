@@ -102,6 +102,11 @@
   @media (max-width:900px) { .editGrid { grid-template-columns:1fr; } }
   .edPreview { margin:12px 0 8px; min-height:120px; display:grid; place-items:center; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .edPreview video { width:100%; display:block; }
+  /* Asset Removal: a chequered ground so transparent parts of a picture show as transparent */
+  .checker { background-color:#d9dce1; background-image:linear-gradient(45deg,#b9bec6 25%,transparent 25%,transparent 75%,#b9bec6 75%),linear-gradient(45deg,#b9bec6 25%,transparent 25%,transparent 75%,#b9bec6 75%); background-size:18px 18px; background-position:0 0,9px 9px; }
+  .edPreview img { max-width:100%; max-height:420px; display:block; cursor:zoom-in; }
+  .result .rmPic { width:100%; aspect-ratio:4/3; object-fit:contain; display:block; cursor:zoom-in; }
+  .result .rmWait { aspect-ratio:4/3; }
   .results { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
   .result { width:270px; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .result.chosen { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); }
@@ -293,6 +298,7 @@
   <button data-view="projects">Projects</button>
   <button data-view="assets">Assets</button>
   <button data-view="generator">Asset Generator</button>
+  <button data-view="removal">Asset Removal</button>
   <button data-view="library">Library</button>
   <button data-view="edit">Video Editing</button>
   <button data-view="audio">Audio Lab</button>
@@ -512,6 +518,46 @@
       <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Edited clips</h2><span id="edCount" class="hint"></span></div>
       <div class="hint" style="margin-bottom:8px">An edited clip belongs to the same segment as its original. Pick it here, or on the Storyboard, to use it in the video.</div>
       <div id="edResults" class="results" style="margin-top:0"></div>
+    </section>
+  </div>
+
+  <!-- ===== Asset Removal ===== -->
+  <div id="v-removal" class="view">
+    <section>
+      <h2>Asset Removal</h2>
+      <div class="hint" style="margin-bottom:12px">Split a picture in two: the subject on its own, or the background with the subject taken out and repaired. The picture you start from is never changed; each result is a new picture in this project.</div>
+      <div class="editGrid">
+        <div>
+          <label>Picture</label>
+          <span id="rmAdd" class="addsrc"><button type="button" class="small" id="rmAddBtn" aria-haspopup="true" aria-expanded="false">Add a picture</button><input type="file" id="rmFile" accept="image/png,image/jpeg,image/webp" hidden>
+            <span class="addmenu" id="rmMenu" hidden><button type="button" class="small" id="rmUp">Upload</button><button type="button" class="small" id="rmLib">Apply from Library</button></span></span>
+          <div id="rmPreview" class="edPreview"><span class="hint">Add a picture to work on.</span></div>
+          <div id="rmAbout" class="hint"></div>
+        </div>
+        <div>
+          <label for="rmOutput">Produce</label>
+          <select id="rmOutput"></select>
+          <div id="rmOutputAbout" class="hint" style="margin:8px 0 12px"></div>
+          <div id="rmRepair">
+            <label for="rmModel">Repair model</label>
+            <select id="rmModel"></select>
+            <div id="rmModelWhy" class="warn" style="margin-top:8px"></div>
+            <div id="rmModelNote" class="hint" style="margin:8px 0 12px"></div>
+            <label for="rmGrow">Mask edge: <b id="rmGrowVal"></b></label>
+            <input type="range" id="rmGrow" step="2">
+            <div class="hint" style="margin-bottom:12px">How far past the subject's edge the repair reaches. Raise it if an outline or a shadow of the subject is left behind.</div>
+            <label for="rmText">What belongs there (optional)</label>
+            <textarea id="rmText" rows="2" maxlength="600" placeholder="For example: the empty pilot's seat and the console behind it"></textarea>
+          </div>
+          <div id="rmReady" class="hint" style="margin-top:10px"></div>
+          <div class="row" style="margin-top:12px"><button id="rmGo" class="primary" type="button">Remove</button><span id="rmGoNote" class="hint"></span></div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Results</h2><span id="rmCount" class="hint"></span></div>
+      <div class="hint" style="margin-bottom:8px">Every result is also in this project's library, so the Apply from Library picker offers it anywhere a picture is needed.</div>
+      <div id="rmResults" class="results" style="margin-top:0"></div>
     </section>
   </div>
 
@@ -738,6 +784,7 @@ function show(name) {
   if (name === 'assets') { if ((P.lore || []).length && !LORE.entries.length) api('/api/lore').then(l => { LORE = l; renderThings(); }).catch(() => {});
     renderAssets(); if (scope.assets === 'all') loadAll().then(renderAssets); }
   if (name === 'edit') openVideoEdit();
+  if (name === 'removal') openRemoval();
   if (name === 'library') { renderLibrary(); if (scope.library === 'all') loadAll().then(renderLibrary); }
   if (name === 'system') { refreshSystem(); refreshUsage(); loadModels(); if (window.IdentityStudio) window.IdentityStudio.showModels($('identityModels')); }
   if (name === 'storyboard') { renderSegments(); }
@@ -1458,6 +1505,115 @@ $('edGo').onclick = async () => {
   renderVideoEdit();
 };
 
+/* ---------- Asset Removal: the subject on its own, or the background without it ---------- */
+const RM = { info: null, image: '', label: '', size: null, output: 'subject', model: '', grow: null };
+async function openRemoval() {
+  renderRemoval();
+  try { RM.info = await api('/api/removal/info'); } catch (e) { toast(e.message); }
+  renderRemoval();
+}
+function rmSetPicture(image, label) { RM.image = image; RM.label = (label || 'Picture').slice(0, 80); RM.size = null; $('rmPreview').dataset.src = ''; renderRemoval(); }
+function renderRemoval() {
+  const info = RM.info || { outputs: [], models: [], birefnet: { ready: false, why: 'Asking the server what it can run…' }, grow: [0, 64, 16] };
+  const sel = $('rmOutput');
+  sel.innerHTML = (info.outputs.length ? info.outputs : [{ id: 'subject', name: 'Subject' }, { id: 'background', name: 'Repaired Background' }])
+    .map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+  sel.value = RM.output;
+  $('rmOutputAbout').textContent = (info.outputs.find(o => o.id === RM.output) || {}).about || '';
+  const bg = RM.output === 'background';
+  $('rmRepair').style.display = bg ? '' : 'none';
+  if (!RM.model || !info.models.some(m => m.id === RM.model)) RM.model = (info.models.find(m => m.id === info.default_model) || info.models[0] || {}).id || '';
+  $('rmModel').innerHTML = info.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.ready ? '' : ' (not ready)'}</option>`).join('');
+  $('rmModel').value = RM.model;
+  const model = info.models.find(m => m.id === RM.model);
+  $('rmModelWhy').textContent = model && model.why && info.birefnet.ready ? model.why : '';
+  $('rmModelNote').textContent = model ? model.licence : '';
+  const [lo, hi, start] = info.grow; if (RM.grow === null) RM.grow = start;
+  Object.assign($('rmGrow'), { min: lo, max: hi }); $('rmGrow').value = RM.grow; $('rmGrowVal').textContent = RM.grow + ' px';
+  const why = !info.birefnet.ready ? info.birefnet.why : bg && model && !model.ready ? model.why : '';
+  $('rmReady').textContent = why; $('rmReady').className = why ? 'warn' : 'hint';
+  const box = $('rmPreview');
+  box.classList.toggle('checker', !!RM.image);
+  if (!RM.image) { box.innerHTML = '<span class="hint">Add a picture to work on.</span>'; $('rmAbout').textContent = ''; }
+  else if (box.dataset.src !== RM.image) {
+    box.dataset.src = RM.image; box.innerHTML = `<img alt="${esc(RM.label)}" src="${view(RM.image)}">`;
+    const img = box.querySelector('img');
+    img.onload = () => { RM.size = { w: img.naturalWidth, h: img.naturalHeight }; renderRemoval(); };
+    img.onclick = () => openViewer(view(RM.image), RM.label);
+  }
+  rmAbout();
+  $('rmGo').textContent = bg ? 'Remove the subject' : 'Cut out the subject';
+  $('rmGo').disabled = !RM.image || !RM.size || !!why;
+  $('rmGoNote').textContent = !RM.image ? 'Add a picture first.' : '';
+  renderRemovalResults();
+}
+function rmAbout() {
+  const z = RM.size, area = (RM.info || {}).max_area || 4194304;
+  if (!RM.image) return;
+  if (!z) { $('rmAbout').textContent = 'Reading the picture…'; return; }
+  const big = z.w * z.h > area, s = Math.sqrt(area / (z.w * z.h));
+  $('rmAbout').textContent = `${RM.label} · ${z.w} x ${z.h}.` + (RM.output === 'background' && big
+    ? ` The repaired background comes back at ${Math.round(z.w * s)} x ${Math.round(z.h * s)}, the most the repair works at.` : '');
+}
+function renderRemovalResults() {
+  if (currentView !== 'removal') return;
+  const wrap = $('rmResults'), jobs = (P.image_jobs || []).filter(j => j.kind === 'removal' && j.status !== 'done');
+  const done = (P.generated || []).filter(g => g.kind === 'removal').sort((a, b) => (b.created || 0) - (a.created || 0));
+  $('rmCount').textContent = done.length ? `${done.length} in this project` : '';
+  wrap.innerHTML = jobs.length || done.length ? '' : '<span class="hint">Nothing has been removed yet.</span>';
+  for (const j of jobs) {
+    const d = node('div', 'result');
+    d.innerHTML = j.status === 'error' ? `<div class="wait rmWait err">${esc(j.error || 'Failed')}</div><div class="bar"><span>${esc(j.label || '')}</span><span class="spacer"></span><button class="ghost small del" title="Clear">✕</button></div>`
+      : `<div class="wait rmWait"><div>${j.status === 'running' ? 'Working on the server…' : 'Waiting in the queue…'}</div><div class="pbar"><i id="pb-${j.id}"></i></div><div id="pt-${j.id}" class="hint"></div></div><div class="bar"><span>${esc(j.label || '')}</span></div>`;
+    const del = d.querySelector('.del');
+    if (del) del.onclick = async () => { try { await post('/api/image_jobs/clear', { project: PID, ids: [j.id] }); P.image_jobs = P.image_jobs.filter(x => x !== j); renderRemovalResults(); } catch (e) { toast(e.message); } };
+    wrap.appendChild(d);
+  }
+  for (const g of done) {
+    const d = node('div', 'result'), url = view(g.image), how = g.removal || {};
+    const model = how.output === 'background' ? ((RM.info || { models: [] }).models.find(m => m.id === how.model) || {}).name || how.model : '';
+    d.innerHTML = `<div class="checker"><img class="rmPic" alt="${esc(g.label || '')}" src="${url}"></div>` +
+      `<div class="bar"><span>${esc(g.label || 'Picture')}${model ? ' · ' + esc(model) : ''} · ${when(g.created)}</span><span class="spacer"></span>` +
+      `<button class="ghost small again" title="Work on this result next">Use as picture</button><a class="btn small" href="${url}" download="${esc(g.image)}">Download</a>` +
+      `<button class="ghost small del" title="Take it out of the library list">✕</button></div>`;
+    d.querySelector('img').onclick = () => openViewer(url, g.label);
+    d.querySelector('.again').onclick = () => { rmSetPicture(g.image, g.label); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    d.querySelector('.del').onclick = async () => {
+      if (!confirm('Take this result out of the project? The picture file stays on the server.')) return;
+      try { P.generated = (await post('/api/generated/remove', { project: PID, id: g.id })).generated; renderRemovalResults(); } catch (e) { toast(e.message); }
+    };
+    wrap.appendChild(d);
+  }
+  paintProgress();
+}
+{
+  const btn = $('rmAddBtn'), menu = $('rmMenu'), shut = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = () => { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('rmUp').focus(); };
+  $('rmAdd').onkeydown = ev => { if (ev.key === 'Escape' && !menu.hidden) { shut(); btn.focus(); } };
+  $('rmUp').onclick = () => { shut(); $('rmFile').click(); };
+  $('rmLib').onclick = () => { shut();
+    if (!window.AssetGenerator || !AssetGenerator.pickFromLibrary) return toast('The library could not be opened. Reload the page.');
+    AssetGenerator.pickFromLibrary({ pid: PID, view }, (image, name) => rmSetPicture(image, name), RM.image ? [RM.image] : []); };
+  $('rmFile').onchange = async ev => {
+    const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    try { rmSetPicture(await upload(f), stem(f.name).replace(/[_-]+/g, ' ')); } catch (e) { toast(e.message); }
+  };
+}
+$('rmOutput').onchange = () => { RM.output = $('rmOutput').value; renderRemoval(); };
+$('rmModel').onchange = () => { RM.model = $('rmModel').value; renderRemoval(); };
+$('rmGrow').oninput = () => { RM.grow = +$('rmGrow').value; $('rmGrowVal').textContent = RM.grow + ' px'; };
+$('rmGo').onclick = async () => {
+  if (!RM.image || !RM.size) return;
+  $('rmGo').disabled = true;
+  try {
+    const { job } = await post('/api/removal/start', { project: PID, image: RM.image, label: RM.label, output: RM.output, model: RM.model,
+      grow: RM.grow, text: $('rmText').value, width: RM.size.w, height: RM.size.h });
+    P.image_jobs = [...(P.image_jobs || []), job];
+    toast(RM.output === 'background' ? 'Background repair queued.' : 'Cut-out queued.'); poll(true);
+  } catch (e) { toast(e.message); }
+  renderRemoval();
+};
+
 function renderSegments() {
   const wrap = $('segments'); wrap.innerHTML = P.segments.length ? '' : '<span class="hint">Choose a song and fill it with segments, or add a segment.</span>';
   P.segments.forEach((seg, i) => {
@@ -1587,7 +1743,7 @@ $('libPicked').onclick = () => { libPickedOnly = true; $('libPicked').classList.
 /* ---------- live progress from ComfyUI ---------- */
 const prog = {};   // prompt_id -> { pass, value, max }
 function findResult(pid) { for (const s of P.segments) for (const r of (s.results || [])) if (r.prompt_id === pid) return r; return (P.image_jobs || []).find(j => j.prompt_id === pid) || null; }
-function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
+function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'removal') renderRemovalResults(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
 
 function onProgress(d) {
   const r = findResult(d.prompt_id); if (!r) return;

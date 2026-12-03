@@ -46,6 +46,7 @@ NEEDS = {
     "assets": {"comfy", "llm"},          # generating pictures, and describing an actor from them
     "identity": {"comfy"},               # concepts
     "generator": {"comfy", "llm"},       # Asset Generator pictures; the language model describes style and inspiration references
+    "removal": {"comfy"},                # Asset Removal: BiRefNet and the repair model both run in ComfyUI
     "projects": set(), "library": set(), "lore": set(),
     "audio": set(),                      # Audio Lab plays and edits in the browser; it needs no model
 }
