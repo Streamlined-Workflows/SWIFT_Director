@@ -72,6 +72,10 @@ A guided pass that turns a song into a planned storyboard. Each step waits for a
 | Story | Writes a title, logline, visual style and one beat per segment. Approving copies each beat into its segment's empty prompt. | Ollama |
 | Cast, Shots | Not built yet. | |
 
+**Separated tracks on the soundtrack.** After a song is analyzed with Separate the voice first, the Storyboard's Song box gains two rows under the waveform: **Vocals** and **Other audio** (the song with the voice taken out). Each has a Mute button. With one muted you hear the other on its own, in step with the song's player, which is how you check whether the separation missed or leaked any singing. With both on you hear the original song. The song analysis service keeps both tracks as MP3 for the newest 12 songs. A song separated before this was added has only its voice kept; analyze it again to get both rows.
+
+**Voice separation on ARM64.** Demucs is installed without its dependency list, because that list includes `sphn`, which is published for x86 Linux only. The separation code does not use it. If the install step still fails, the option is shown as unavailable and its tooltip carries the last lines of the install log.
+
 The language model is reached through Ollama on the server (`OLLAMA_URL`, default `http://127.0.0.1:11434`; `OLLAMA_MODEL`, default `qwen3.6:35b`). It is unloaded when a render is queued so its memory goes back to the video models.
 
 ## Timing, progress and batch renders

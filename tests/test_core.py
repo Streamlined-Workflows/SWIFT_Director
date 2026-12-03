@@ -353,6 +353,33 @@ class ListenWithSeparation(unittest.TestCase):
 
 
 
+class SeparatedTracks(unittest.TestCase):
+    """The soundtrack's two rows: the voice, and everything else."""
+
+    def test_either_track_can_be_fetched_and_a_missing_one_is_none(self):
+        asked, real_open, real_load = [], app.urllib.request.urlopen, app.load_project
+        app.load_project = lambda pid: {"id": pid, "song": {"filename": "song.wav"}}
+
+        class Reply:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b"mp3"
+
+        def opening(url, timeout=0):
+            asked.append(url)
+            if "part=backing" in url:
+                raise OSError("404")
+            return Reply()
+        app.urllib.request.urlopen = opening
+        try:
+            self.assertEqual(app.assist_vocals("p1"), b"mp3")
+            self.assertIsNone(app.assist_vocals("p1", "backing"))
+            self.assertEqual(app.assist_vocals("p1", "anything else"), b"mp3")       # only two tracks exist
+            self.assertTrue(asked[0].endswith("part=voice") and "key=p1%3Asong.wav" in asked[0])
+        finally:
+            app.urllib.request.urlopen, app.load_project = real_open, real_load
+
+
 class LauncherManifest(unittest.TestCase):
     """What the desktop launcher reads to build its tabs."""
 

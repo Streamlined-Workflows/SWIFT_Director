@@ -1179,11 +1179,12 @@ def assist_analyze(pid, separate=False):
         raise ValueError(why or "The song analysis service could not separate the voice.")
 
 
-def assist_vocals(pid):
-    """The separated voice of the project's song, as MP3 bytes, or None when it is not kept."""
+def assist_vocals(pid, part="voice"):
+    """The separated voice of the project's song, as MP3 bytes, or None when it is not kept.
+    With part="backing", everything in the song that is not the voice."""
     key, _ = song_key(load_project(pid))
     try:
-        with urllib.request.urlopen(ASSIST + "/vocals?" + urllib.parse.urlencode({"key": key}), timeout=60) as r:
+        with urllib.request.urlopen(ASSIST + "/vocals?" + urllib.parse.urlencode({"key": key, "part": "backing" if part == "backing" else "voice"}), timeout=60) as r:
             return r.read()
     except OSError:
         return None
@@ -1769,9 +1770,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/launcher":
                 return self.send_json(launcher_manifest())
             if url.path == "/api/assist/vocals":
-                body = assist_vocals(query.get("project", [""])[0])
+                body = assist_vocals(query.get("project", [""])[0], query.get("part", [""])[0])
                 if body is None:
-                    return self.send_json({"error": "The separated voice is not kept any more. Analyze the song again with separation to hear it."}, 404)
+                    return self.send_json({"error": "That separated track is not kept. Analyze the song again with separation to get it."}, 404)
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(len(body)))

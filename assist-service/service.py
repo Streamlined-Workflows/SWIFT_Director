@@ -28,7 +28,8 @@ _model = None
 _separator = None
 SEPARATOR = os.environ.get("SEPARATION_MODEL", "htdemucs")
 VOCALS_DIR = os.environ.get("VOCALS_DIR", os.path.join(os.path.expanduser("~"), ".cache", "swift-vocals"))
-VOCALS_KEPT = 12
+VOCALS_KEPT = 12               # songs, each with its voice and its other audio
+INSTALL_LOG = "/separation-install.log"
 
 
 def separation():
@@ -38,11 +39,19 @@ def separation():
         import demucs.pretrained  # noqa: F401
         return True, ""
     except Exception as e:
-        return False, f"The separation software is not installed in the song analysis service ({type(e).__name__})."
+        why = f"The separation software is not installed in the song analysis service ({type(e).__name__}: {str(e)[:160]})."
+        try:                                          # what the install step said when the service was built
+            with open(INSTALL_LOG, errors="replace") as f:
+                last = [line.strip() for line in f.read().splitlines() if line.strip()][-3:]
+            why += " Install log: " + " | ".join(last)[:500]
+        except OSError:
+            pass
+        return False, why
 
 
-def vocals_path(key):
-    return os.path.join(VOCALS_DIR, hashlib.sha256(key.encode()).hexdigest()[:32] + ".mp3")
+def vocals_path(key, part="voice"):
+    """Where a song's separated voice is kept, or with part="backing" everything that is not the voice."""
+    return os.path.join(VOCALS_DIR, hashlib.sha256(key.encode()).hexdigest()[:32] + (".backing.mp3" if part == "backing" else ".mp3"))
 
 
 def separate_vocals(src, tmp, key, job):
@@ -66,14 +75,19 @@ def separate_vocals(src, tmp, key, job):
     mean, std = ref.mean(), ref.std() + 1e-8
     with torch.no_grad():
         out = apply_model(_separator, ((wav - mean) / std)[None], device="cpu", split=True, overlap=0.25, progress=False)[0]
-    voice = (out[list(_separator.sources).index("vocals")] * std + mean).clamp(-1, 1).numpy().T
-    path = os.path.join(tmp, "vocals.wav")
+    at = list(_separator.sources).index("vocals")
+    voice = (out[at] * std + mean).clamp(-1, 1).numpy().T
+    rest = sum(out[i] for i in range(len(out)) if i != at)          # drums, bass and the rest: the song without the voice
+    rest = (rest * std + mean).clamp(-1, 1).numpy().T
+    path, other = os.path.join(tmp, "vocals.wav"), os.path.join(tmp, "backing.wav")
     sf.write(path, voice, rate)
-    try:                                              # a copy to listen to; failing to keep it does not fail the analysis
+    sf.write(other, rest, rate)
+    try:                                              # copies to listen to; failing to keep them does not fail the analysis
         os.makedirs(VOCALS_DIR, exist_ok=True)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-ac", "1", "-b:a", "128k", vocals_path(key)], check=True, capture_output=True, timeout=300)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", other, "-b:a", "160k", vocals_path(key, "backing")], check=True, capture_output=True, timeout=300)
         kept = sorted((os.path.join(VOCALS_DIR, f) for f in os.listdir(VOCALS_DIR) if f.endswith(".mp3")), key=os.path.getmtime, reverse=True)
-        for old in kept[VOCALS_KEPT:]:
+        for old in kept[VOCALS_KEPT * 2:]:
             os.remove(old)
     except (OSError, subprocess.SubprocessError):
         pass
@@ -165,10 +179,11 @@ def run_job(key, url, separate=False):
                 if separate:
                     result.update(transcribe(separate_vocals(src, tmp, key, job), job))
                 else:
-                    try:
-                        os.remove(vocals_path(key))          # an earlier separated voice no longer matches this analysis
-                    except OSError:
-                        pass
+                    for part in ("voice", "backing"):    # earlier separated tracks no longer match this analysis
+                        try:
+                            os.remove(vocals_path(key, part))
+                        except OSError:
+                            pass
                     result.update(transcribe(wav, job))
                 result["separated"] = bool(separate)
             job.update(state="done", progress="Done", result=result)
@@ -239,12 +254,13 @@ class Handler(BaseHTTPRequestHandler):
             can, why = separation()
             return self.send_json({"ok": True, "model": WHISPER_MODEL, "separation": can, "separation_reason": why, "separation_model": SEPARATOR})
         if url.path == "/vocals":
-            key = urllib.parse.parse_qs(url.query).get("key", [""])[0]
+            asked = urllib.parse.parse_qs(url.query)
+            key, part = asked.get("key", [""])[0], "backing" if asked.get("part", [""])[0] == "backing" else "voice"
             try:
-                with open(vocals_path(key), "rb") as f:
+                with open(vocals_path(key, part), "rb") as f:
                     body = f.read()
             except OSError:
-                return self.send_json({"error": "The separated voice for this song is not kept here any more."}, 404)
+                return self.send_json({"error": "That separated track for this song is not kept here any more."}, 404)
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg")
             self.send_header("Content-Length", str(len(body)))

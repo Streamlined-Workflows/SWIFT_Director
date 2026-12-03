@@ -57,6 +57,10 @@
   label { display:block; font-size:12px; color:var(--dim); margin-bottom:4px; }
   .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
   .hint { color:var(--dim); font-size:12px; } .warn { color:var(--warn); font-size:12px; } .err { color:var(--accent); }
+  .stem { position:relative; margin:4px 0; }      /* full width, so every row lines up with the song's waveform above it */
+  .stemHead { position:absolute; left:6px; top:6px; display:flex; gap:6px; align-items:center; font-size:12px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:2px 8px 2px 2px; }
+  .stem canvas { width:100%; height:64px; display:block; background:var(--bg); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+  .stem.muted canvas { opacity:.35; } .stem.muted .stemHead span { text-decoration:line-through; }
   #wave { width:100%; height:110px; display:block; background:var(--bg); border:1px solid var(--line); border-radius:8px; cursor:pointer; margin:10px 0 4px; }
   audio { width:100%; height:34px; }
   #monitor { position:relative; width:min(100%,640px); aspect-ratio:832/480; margin:12px auto 0; background:#000; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
@@ -318,6 +322,12 @@
       </div>
       <div id="monitor"><img id="pi" alt=""><video id="pv" muted playsinline preload="auto"></video><div id="pl" class="label"></div></div>
       <canvas id="wave" width="1200" height="110"></canvas>
+      <div id="stems" hidden>
+        <div class="stem" data-part="voice"><div class="stemHead"><button type="button" class="ghost small stemMute" aria-pressed="false">Mute</button><span>Vocals</span></div><canvas width="1200" height="64" aria-label="Separated vocals. Click to move the playhead."></canvas></div>
+        <div class="stem" data-part="backing"><div class="stemHead"><button type="button" class="ghost small stemMute" aria-pressed="false">Mute</button><span>Other audio</span></div><canvas width="1200" height="64" aria-label="Everything except the vocals. Click to move the playhead."></canvas></div>
+        <div class="hint">Mute one row to hear the other on its own, and check whether the separation missed or leaked any singing. With both on you hear the original song.</div>
+      </div>
+      <div id="stemsNote" class="hint" hidden></div>
       <div id="strip" title="Picked clips. Click a segment to jump to it."></div>
       <audio id="audio" controls preload="auto"></audio>
     </section>
@@ -755,7 +765,7 @@ async function openProject(id) {
   P.segments ||= []; P.actors ||= []; P.photos ||= []; P.audio ||= []; P.settings ||= {};
   P.actors.forEach(a => { a.views ||= []; });
   mergeJobs(P);
-  peaks = null; pvKey = null; for (const k in prog) delete prog[k];
+  peaks = null; pvKey = null; for (const k in prog) delete prog[k]; loadStems(false);
   $('projName').value = P.name || ''; $('navFoot').textContent = P.name || '';
   $('saved').textContent = 'loaded';
   retime(); renderSongPick(); renderSegments(); loadSongAudio();
@@ -833,7 +843,81 @@ async function loadSongAudio() {
   drawWave(); renderStrip(); refreshTimes();
 }
 
+/* ---------- separated tracks: a row each for the vocals and for everything else ---------- */
+/* The song's own player stays the clock. With a row muted, the song is silenced and the other row's track plays in step. */
+const stems = { key: '', ready: false, silenced: false, voice: { el: new Audio(), peaks: null, muted: false, url: null }, backing: { el: new Audio(), peaks: null, muted: false, url: null } };
+const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+async function peaksOf(buf, n = 1200) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const data = (await ctx.decodeAudioData(buf)).getChannelData(0), step = Math.floor(data.length / n) || 1, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step; j < (i + 1) * step && j < data.length; j += 16) m = Math.max(m, Math.abs(data[j])); out[i] = m; }
+    return out;
+  } finally { ctx.close(); }
+}
+function stemRow(part) { return document.querySelector(`.stem[data-part="${part}"]`); }
+async function loadStems(want) {
+  const key = want ? PID + ':' + (A().analysis_key || '') : '';
+  if (key && stems.key === key) return;
+  stems.key = key; stems.ready = false; $('stems').hidden = true; $('stemsNote').hidden = true;
+  for (const part of ['voice', 'backing']) { const t = stems[part]; t.el.pause(); t.peaks = null; t.muted = false; if (t.url) URL.revokeObjectURL(t.url); t.url = null; t.el.removeAttribute('src'); }
+  syncStems(); paintStemButtons();
+  if (!key) return;
+  try {
+    for (const part of ['voice', 'backing']) {
+      const r = await fetch('/api/assist/vocals?project=' + encodeURIComponent(PID) + '&part=' + part);
+      if (stems.key !== key) return;
+      if (!r.ok) throw new Error(part);
+      const blob = await r.blob(), t = stems[part];
+      t.peaks = await peaksOf(await blob.arrayBuffer());
+      if (stems.key !== key) return;
+      t.url = URL.createObjectURL(blob); t.el.src = t.url; t.el.preload = 'auto';
+    }
+    stems.ready = true; $('stems').hidden = false; drawStems();
+  } catch (e) {
+    if (stems.key !== key) return;
+    $('stemsNote').textContent = e.message === 'backing' ? 'This song was separated before SWIFT Director kept the other audio. Analyze it again with “Separate the voice first” to get both rows.'
+      : 'The separated tracks for this song are not kept any more. Analyze it again with “Separate the voice first” to get them back.';
+    $('stemsNote').hidden = false;
+  }
+}
+function paintStemButtons() {
+  for (const part of ['voice', 'backing']) {
+    const row = stemRow(part), btn = row.querySelector('.stemMute'), off = stems[part].muted;
+    row.classList.toggle('muted', off); btn.textContent = off ? 'Unmute' : 'Mute'; btn.setAttribute('aria-pressed', off ? 'true' : 'false');
+  }
+}
+function syncStems() {
+  const a = $('audio'), on = stems.ready && (stems.voice.muted || stems.backing.muted);
+  if (on && !a.muted) { a.muted = true; stems.silenced = true; }
+  if (!on && stems.silenced) { a.muted = false; stems.silenced = false; }
+  for (const part of ['voice', 'backing']) {
+    const t = stems[part], play = on && !t.muted && !a.paused;
+    if (!play) { if (!t.el.paused) t.el.pause(); continue; }
+    if (Math.abs(t.el.currentTime - a.currentTime) > 0.15) { try { t.el.currentTime = a.currentTime; } catch (e) {} }
+    t.el.volume = a.volume; t.el.playbackRate = a.playbackRate;
+    if (t.el.paused) t.el.play().catch(() => {});
+  }
+}
+function drawStems() {
+  if (!stems.ready) return;
+  const dur = P.song?.duration || 0, wave = token('--dim') || token('--text'), head = token('--text');
+  for (const part of ['voice', 'backing']) {
+    const c = stemRow(part).querySelector('canvas'), g = c.getContext('2d'), W = c.width, H = c.height, pk = stems[part].peaks;
+    g.clearRect(0, 0, W, H);
+    if (dur) P.segments.forEach((s, i) => { g.fillStyle = COLORS[i % COLORS.length]; g.fillRect(s.start / dur * W, 0, 2, H); });
+    if (pk) { g.fillStyle = wave; for (let i = 0; i < W; i++) { const h = pk[Math.floor(i / W * pk.length)] * (H - 8); g.fillRect(i, H / 2 - h / 2, 1, Math.max(1, h)); } }
+    if (dur) { g.fillStyle = head; g.fillRect($('audio').currentTime / dur * W, 0, 1, H); }
+  }
+}
+for (const part of ['voice', 'backing']) {
+  stemRow(part).querySelector('.stemMute').onclick = () => { stems[part].muted = !stems[part].muted; paintStemButtons(); syncStems(); };
+  stemRow(part).querySelector('canvas').onclick = e => { const dur = P.song?.duration; if (!dur) return; const r = e.target.getBoundingClientRect(); $('audio').currentTime = (e.clientX - r.left) / r.width * dur; drawWave(); };
+}
+['play', 'pause', 'seeked', 'ratechange', 'volumechange', 'ended'].forEach(ev => $('audio').addEventListener(ev, syncStems));
+
 function drawWave() {
+  drawStems();
   const c = $('wave'), g = c.getContext('2d'), W = c.width, H = c.height, dur = P.song?.duration || 0;
   g.clearRect(0, 0, W, H);
   if (dur) P.segments.forEach((s, i) => {
@@ -892,7 +976,7 @@ function syncPreview() {
 setInterval(syncPreview, 200);
 
 $('wave').onclick = e => { const dur = P.song?.duration; if (!dur) return; const r = e.target.getBoundingClientRect(); $('audio').currentTime = (e.clientX - r.left) / r.width * dur; drawWave(); };
-$('audio').ontimeupdate = () => { if (stopAt !== null && $('audio').currentTime >= stopAt) { $('audio').pause(); stopAt = null; } drawWave(); };
+$('audio').ontimeupdate = () => { if (stopAt !== null && $('audio').currentTime >= stopAt) { $('audio').pause(); stopAt = null; } syncStems(); drawWave(); };
 
 /* Videos and very large files are reduced to their soundtrack in the browser, so only a small WAV is sent to the server. */
 async function soundtrack(file) {
@@ -1513,6 +1597,7 @@ async function renderAssist() {
   $('lyricLines').innerHTML = lines.length ? '' : '<span class="hint">No sung lines were detected. Paste the lyrics below if the song has vocals.</span>';
   stopLyric();
   const voiceKept = !!(a && a.separated);
+  loadStems(voiceKept && !!P.song);
   $('lyricHearRow').style.display = lines.length ? 'flex' : 'none';
   $('lyricHear').querySelector('[value="voice"]').disabled = !voiceKept; if (!voiceKept) $('lyricHear').value = 'song';
   $('lyricHearNote').textContent = voiceKept ? '' : 'The voice on its own is available after analyzing with “Separate the voice first”.';
