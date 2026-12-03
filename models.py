@@ -91,7 +91,7 @@ CATALOG = [
          use="The lip sync. It steers Wan 2.1 so the actor's mouth and head follow the vocals in that segment of the song. "
              "This is the one-character version, since each shot has one singer."),
     dict(id="wav2vec", group="singing", name="wav2vec2 audio encoder", file="wav2vec2-chinese-base_fp16.safetensors",
-         folder="audio_encoders", repos=[WAN21],
+         folder="audio_encoders", repos=["Kijai/wav2vec2_safetensors", WAN21],     # Comfy's own model page points to Kijai's copy
          use="Listens to the segment's slice of the song and pulls out the mouth-sound timing that InfiniteTalk follows."),
     # ---- End shot (Wan 2.2) ----
     dict(id="wan22_high", group="endshot", name="Wan 2.2 image-to-video 14B, high noise", file="wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
