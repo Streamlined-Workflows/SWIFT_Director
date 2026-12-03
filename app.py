@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import assist
 import config
+import editing
 import generator
 import reference
 import lore
@@ -1067,6 +1068,51 @@ def queue_clip(project, seg, begin, rid):
             **({"follows": "voice" if drive else "song"} if workflows.uses_h3(seg) and seg.get("type") == "singing" else {}), **workflows.plan(seg)}
 
 
+# ---------- Video Editing: tools that work on a finished clip ----------
+
+def upscale_models():
+    """The upscaling models in ComfyUI's upscale_models folder, by file name. Empty when ComfyUI cannot be asked."""
+    try:
+        found = comfy_json("/models/upscale_models", timeout=10)
+    except OSError:
+        return []
+    return sorted(str(f) for f in found) if isinstance(found, list) else []
+
+
+def edit_info():
+    return {"tools": editing.TOOLS, "heights": editing.HEIGHTS, "frame_bytes": editing.FRAME_BYTES, "upscale_models": upscale_models()}
+
+
+def edit_start(pid, payload):
+    """Queue a Video Editing tool on one finished clip. The new clip is filed beside its source, on the same segment."""
+    tool = payload.get("tool")
+    if not editing.known(tool):
+        raise ValueError("That editing tool is not one this version has.")
+    settings = editing.clean_upscale(payload, upscale_models())
+    with LOCK:
+        project = load_project(pid)
+        seg = next((s for s in project["segments"] if s["id"] == payload.get("segment_id")), None)
+        source = next((r for r in (seg or {}).get("results", []) if r["id"] == payload.get("result_id")), None)
+        if not source or source.get("status") != "done" or not source.get("files"):
+            raise ValueError("That clip is not finished, or is no longer in the project.")
+        rid = new_id()
+        try:
+            name = import_output(source["files"][0], f"edit_{pid}_{source['id']}.mp4")      # LoadVideo reads ComfyUI's input folder
+        except (OSError, KeyError, ValueError) as e:
+            raise ValueError(f"Could not hand the clip to ComfyUI: {e}")
+        graph = editing.build_upscale(name, settings, prefix=f"storyboard/{pid}/{workflows.safe_name(seg.get('name'))}_{rid}_edit")
+        reply = comfy_json("/prompt", {"prompt": graph, "client_id": "storyboard"})
+        if reply.get("_http_error") or reply.get("node_errors") or not reply.get("prompt_id"):
+            raise ValueError("ComfyUI rejected the job: " + json.dumps(reply.get("node_errors") or reply.get("error") or reply)[:600])
+        made = {"id": rid, "prompt_id": reply["prompt_id"], "seed": source.get("seed"), "status": "queued", "created": time.time(),
+                "engine": f"{source.get('engine') or 'clip'} · {editing.label(settings)}", "prompt": source.get("prompt", ""),
+                "begin": source.get("begin"), "edit": {"tool": tool, "from": source["id"], **settings}}
+        if source.get("last_image"):
+            made["last_image"] = source["last_image"]          # the picture is the same, so the next segment continues as before
+        seg.setdefault("results", []).append(made)
+        return save_project(project, touch=False)
+
+
 def release_waiting(project):
     """Start any held renders whose starting picture is now known. Returns True if anything changed. Call with LOCK held."""
     changed = False
@@ -1769,6 +1815,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(assist_status(query.get("project", [""])[0]))
             if url.path == "/api/launcher":
                 return self.send_json(launcher_manifest())
+            if url.path == "/api/edit/info":
+                return self.send_json(edit_info())
             if url.path == "/api/assist/vocals":
                 body = assist_vocals(query.get("project", [""])[0], query.get("part", [""])[0])
                 if body is None:
@@ -1955,6 +2003,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"results": render_segment(pid, payload.get("segment_id"), payload.get("runs"))})
             if path == "/api/render_all":
                 return self.send_json(render_all(pid))
+            if path == "/api/edit/start":
+                return self.send_json(edit_start(pid, payload))
             if path == "/api/result/delete":
                 with LOCK:
                     project = load_project(pid)

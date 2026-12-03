@@ -94,6 +94,21 @@ The language model is reached through Ollama on the server (`OLLAMA_URL`, defaul
 | Singing | Wan 2.1 InfiniteTalk, driven by that slice of the song | 25 fps | Chained: each pass continues from the previous frames |
 | Story with an end shot | Wan 2.2 first-and-last-frame video (high-noise and low-noise models, 4-step LoRAs) | 16 fps | Chained: only the final pass is steered to the end shot |
 
+## Video Editing
+
+A tab for work done to a clip after it has been rendered. Each tool makes a new clip beside the original, on the same segment; the original is never changed. The new clip can be picked like any other, and a clip made from an H3 clip is still marked internal only.
+
+**Upscale** is the first tool.
+
+- Choose a finished clip, a final size (720, 1080, 1440 or 2160 pixels high, same shape as the clip) and how to do it.
+- **With an upscaling model**, every frame is redrawn with more detail. The tab lists whatever model files are in ComfyUI's `models/upscale_models` folder. None is downloaded for you. `RealESRGAN_x2plus.pth` (BSD-3-Clause, 67 MB, from the Real-ESRGAN project's releases) is a sound first choice.
+- **Resize only** needs no model. It adds no detail, but it brings clips of different sizes to one size.
+- The sound and the frame rate are carried across untouched.
+- It uses ComfyUI's own nodes only: `LoadVideo`, `GetVideoComponents`, `UpscaleModelLoader`, `ImageUpscaleWithModel`, `ImageScale`, `CreateVideo`, `SaveVideo`.
+- **Not yet run on the render server.** The node names come from ComfyUI's source, not from a run. Models that redraw frames one at a time can flicker slightly between frames.
+
+Adding a tool means one entry in `editing.TOOLS`, a function that builds its graph, and its controls on the tab.
+
 ## MiniMax H3 (internal use only)
 
 Every segment has a **Video model** choice: Wan, or one of three H3 levels.

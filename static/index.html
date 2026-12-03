@@ -98,6 +98,10 @@
   .toggle { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
   .toggle button { border:none; border-radius:0; background:none; color:var(--dim); }
   .toggle button.on { background:var(--accent2); color:#08131f; font-weight:600; }
+  .editGrid { display:grid; grid-template-columns:minmax(280px, 1fr) minmax(280px, 1fr); gap:24px; }
+  @media (max-width:900px) { .editGrid { grid-template-columns:1fr; } }
+  .edPreview { margin:12px 0 8px; min-height:120px; display:grid; place-items:center; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .edPreview video { width:100%; display:block; }
   .results { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
   .result { width:270px; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .result.chosen { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); }
@@ -290,6 +294,7 @@
   <button data-view="assets">Assets</button>
   <button data-view="generator">Asset Generator</button>
   <button data-view="library">Library</button>
+  <button data-view="edit">Video Editing</button>
   <button data-view="audio">Audio Lab</button>
   <button data-view="lore">Lore</button>
   <button data-view="identity">Identity Studio</button>
@@ -471,6 +476,43 @@
       <div id="library" class="results" style="margin-top:0"></div>
     </section>
     <div id="otherLibrary" style="display:grid;gap:18px"></div>
+  </div>
+
+  <!-- ===== Video Editing ===== -->
+  <div id="v-edit" class="view">
+    <section>
+      <h2>Video Editing</h2>
+      <div class="hint" style="margin-bottom:12px">Work on a clip after it has been rendered. Each tool makes a new clip beside the original; the original is never changed.</div>
+      <div class="editGrid">
+        <div>
+          <label for="edClip">Clip</label>
+          <select id="edClip"></select>
+          <div class="toggle" style="margin-top:8px"><button id="edAll" class="on" type="button">All clips</button><button id="edPicked" type="button">Picked only</button></div>
+          <div id="edPreview" class="edPreview"><span class="hint">Choose a clip to work on.</span></div>
+          <div id="edAbout" class="hint"></div>
+        </div>
+        <div>
+          <label>Tool</label>
+          <div class="toggle" id="edTools"></div>
+          <div id="edToolAbout" class="hint" style="margin:8px 0 12px"></div>
+          <div id="edUpscale">
+            <div class="row" style="align-items:flex-end">
+              <div><label for="edSize">Final size</label><select id="edSize"></select></div>
+              <div><label for="edModel">How</label><select id="edModel"></select></div>
+            </div>
+            <div id="edModelNote" class="hint" style="margin-top:8px"></div>
+            <div id="edMemory" class="hint" style="margin-top:8px"></div>
+            <div class="row" style="margin-top:12px"><button id="edGo" class="primary" type="button">Upscale this clip</button><span id="edGoNote" class="hint"></span></div>
+          </div>
+          <div class="hint" style="margin-top:14px">More tools, such as effects, will be added to this tab.</div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Edited clips</h2><span id="edCount" class="hint"></span></div>
+      <div class="hint" style="margin-bottom:8px">An edited clip belongs to the same segment as its original. Pick it here, or on the Storyboard, to use it in the video.</div>
+      <div id="edResults" class="results" style="margin-top:0"></div>
+    </section>
   </div>
 
   <!-- ===== System ===== -->
@@ -695,6 +737,7 @@ function show(name) {
   if (name === 'projects') renderProjects();
   if (name === 'assets') { if ((P.lore || []).length && !LORE.entries.length) api('/api/lore').then(l => { LORE = l; renderThings(); }).catch(() => {});
     renderAssets(); if (scope.assets === 'all') loadAll().then(renderAssets); }
+  if (name === 'edit') openVideoEdit();
   if (name === 'library') { renderLibrary(); if (scope.library === 'all') loadAll().then(renderLibrary); }
   if (name === 'system') { refreshSystem(); refreshUsage(); loadModels(); if (window.IdentityStudio) window.IdentityStudio.showModels($('identityModels')); }
   if (name === 'storyboard') { renderSegments(); }
@@ -1327,7 +1370,7 @@ function resultCard(seg, r, inLibrary) {
     (r.status === 'done' ? `<button class="ghost small pick">${seg.chosen === r.id ? '★ picked' : '☆ pick'}</button>` : '') +
     (inLibrary && url ? `<a class="btn small" href="${url}" download="${esc(file.filename)}">Download</a><button class="ghost small goto">Open segment</button>` : '') +
     `<button class="ghost small del" title="Remove">✕</button></div>`;
-  const redraw = () => inLibrary ? renderLibrary() : renderSegments();
+  const redraw = () => currentView === 'edit' ? renderVideoEdit() : inLibrary ? renderLibrary() : renderSegments();
   const pick = d.querySelector('.pick');
   if (pick) pick.onclick = async () => { seg.chosen = seg.chosen === r.id ? null : r.id; redraw(); await save(); poll(true); };   /* a pick can release the next segment */
   const go = d.querySelector('.goto');
@@ -1339,6 +1382,81 @@ function resultCard(seg, r, inLibrary) {
   };
   return d;
 }
+
+/* ---------- Video Editing: tools that work on a finished clip ---------- */
+const ED = { info: null, tool: 'upscale', key: '', picked: false, size: null, model: undefined };   // size: the chosen clip's {w, h, seconds}, read from the player
+const edClips = () => { const out = []; for (const s of P.segments) for (const r of (s.results || [])) if (r.status === 'done' && (r.files || []).length && (!ED.picked || s.chosen === r.id)) out.push([s, r]);
+  return out.sort((a, b) => (b[1].finished || 0) - (a[1].finished || 0)); };
+const edChosen = () => edClips().find(([s, r]) => s.id + '|' + r.id === ED.key) || null;
+async function openVideoEdit() {
+  renderVideoEdit();
+  try { ED.info = await api('/api/edit/info'); } catch (e) { ED.info = ED.info || { tools: [], heights: [], upscale_models: [], frame_bytes: 12 }; toast(e.message); }
+  renderVideoEdit();
+}
+function renderVideoEdit() {
+  const clips = edClips(), sel = $('edClip');
+  if (!clips.some(([s, r]) => s.id + '|' + r.id === ED.key)) { ED.key = ''; ED.size = null; }
+  sel.innerHTML = '<option value="">' + (clips.length ? 'Choose a clip…' : ED.picked ? 'No picked clips yet' : 'No finished clips in this project yet') + '</option>' +
+    clips.map(([s, r]) => `<option value="${esc(s.id + '|' + r.id)}" ${s.id + '|' + r.id === ED.key ? 'selected' : ''}>${esc(s.name || 'Segment')} · ${esc(r.engine || 'clip')} · ${when(r.finished || r.created)}${s.chosen === r.id ? ' · picked' : ''}</option>`).join('');
+  $('edAll').classList.toggle('on', !ED.picked); $('edPicked').classList.toggle('on', ED.picked);
+  const tools = (ED.info || {}).tools || [];
+  $('edTools').innerHTML = tools.map(t => `<button type="button" data-tool="${esc(t.id)}" class="${t.id === ED.tool ? 'on' : ''}">${esc(t.name)}</button>`).join('');
+  $('edTools').querySelectorAll('button').forEach(b => b.onclick = () => { ED.tool = b.dataset.tool; renderVideoEdit(); });
+  $('edToolAbout').textContent = (tools.find(t => t.id === ED.tool) || {}).about || '';
+  $('edUpscale').style.display = ED.tool === 'upscale' ? '' : 'none';
+  const models = (ED.info || {}).upscale_models || [], keep = ED.model === undefined ? (models[0] || '') : ED.model;   /* a model, when there is one, unless told otherwise */
+  $('edModel').innerHTML = models.map(m => `<option value="${esc(m)}">Upscaling model: ${esc(m)}</option>`).join('') + '<option value="">Resize only (no model, adds no detail)</option>';
+  if ([...$('edModel').options].some(o => o.value === keep)) $('edModel').value = keep;
+  $('edModelNote').textContent = !ED.info ? '' : models.length ? 'An upscaling model redraws every frame, so it takes far longer than a resize.'
+    : 'No upscaling model is in ComfyUI’s upscale_models folder, so only a plain resize is offered. A resize makes the picture bigger but no sharper.';
+  renderEdPreview(); renderEdited();
+}
+function renderEdPreview() {
+  const hit = edChosen(), box = $('edPreview');
+  if (!hit) { box.innerHTML = '<span class="hint">Choose a clip to work on.</span>'; $('edAbout').textContent = ''; ED.size = null; return renderEdSizes(); }
+  const [seg, r] = hit, f = r.files[0], url = view(f.filename, f.type, f.subfolder);
+  if (box.dataset.url !== url || !box.querySelector('video')) {
+    ED.size = null; box.dataset.url = url; box.innerHTML = `<video src="${url}" controls loop preload="metadata"></video>`;
+    box.querySelector('video').onloadedmetadata = ev => { const v = ev.target; ED.size = { w: v.videoWidth, h: v.videoHeight, seconds: v.duration || 0 }; renderEdSizes(); };
+  }
+  renderEdSizes();
+}
+const edFit = (w, h, target) => [Math.max(2, Math.round(w * target / h / 2) * 2), Math.max(2, Math.floor(target / 2) * 2)];
+function renderEdSizes() {
+  const z = ED.size, keep = $('edSize').value, heights = (ED.info || {}).heights || [];
+  $('edAbout').innerHTML = z ? `This clip is ${z.w} x ${z.h}, ${z.seconds.toFixed(1)} seconds.${internalOnly((edChosen() || [0, {}])[1].engine)}` : edChosen() ? 'Reading the clip’s size…' : '';
+  $('edSize').innerHTML = !z ? '<option value="">Choose a clip first</option>' : heights.map(h => { const [w, hh] = edFit(z.w, z.h, h);
+    return `<option value="${h}" ${hh <= z.h ? 'disabled' : ''}>${w} x ${hh}${hh <= z.h ? ' (not larger than the clip)' : ''}</option>`; }).join('');
+  const usable = [...$('edSize').options].filter(o => o.value && !o.disabled);
+  if (usable.some(o => o.value === keep)) $('edSize').value = keep; else if (usable.length) $('edSize').value = usable[0].value;
+  const target = +$('edSize').value, ok = !!(z && target && !$('edSize').selectedOptions[0]?.disabled);
+  $('edGo').disabled = !ok;
+  $('edGoNote').textContent = !edChosen() ? '' : !z ? '' : usable.length ? '' : 'This clip is already at least as large as every size offered.';
+  if (!ok) { $('edMemory').textContent = ''; return; }
+  const [w, h] = edFit(z.w, z.h, target), gb = Math.ceil(z.seconds * 25) * w * h * ((ED.info || {}).frame_bytes || 12) / 1e9;
+  $('edMemory').textContent = `The finished frames take about ${gb.toFixed(gb < 10 ? 1 : 0)} GB of the server’s memory while the clip is put back together.` + (gb > 40 ? ' That is a lot: try a smaller size or a shorter clip first.' : '');
+  $('edMemory').className = gb > 40 ? 'warn' : 'hint';
+}
+function renderEdited() {
+  const wrap = $('edResults'), items = [];
+  for (const s of P.segments) for (const r of (s.results || [])) if (r.edit) items.push([s, r]);
+  items.sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+  $('edCount').textContent = items.length ? `${items.length} in this project` : '';
+  wrap.innerHTML = items.length ? '' : '<span class="hint">Nothing has been edited yet.</span>';
+  items.forEach(([s, r]) => wrap.appendChild(resultCard(s, r, true)));
+  paintProgress();
+}
+$('edClip').onchange = () => { ED.key = $('edClip').value; ED.size = null; $('edPreview').dataset.url = ''; renderEdPreview(); };
+$('edAll').onclick = () => { ED.picked = false; renderVideoEdit(); }; $('edPicked').onclick = () => { ED.picked = true; renderVideoEdit(); };
+$('edSize').onchange = renderEdSizes; $('edModel').onchange = () => { ED.model = $('edModel').value; };
+$('edGo').onclick = async () => {
+  const hit = edChosen(), z = ED.size; if (!hit || !z) return;
+  const [w, h] = edFit(z.w, z.h, +$('edSize').value), [seg, r] = hit;
+  $('edGo').disabled = true;
+  try { mergeResults(await post('/api/edit/start', { project: PID, tool: 'upscale', segment_id: seg.id, result_id: r.id, width: w, height: h, model: $('edModel').value })); toast('Upscale queued.'); poll(true); }
+  catch (e) { toast(e.message); }
+  renderVideoEdit();
+};
 
 function renderSegments() {
   const wrap = $('segments'); wrap.innerHTML = P.segments.length ? '' : '<span class="hint">Choose a song and fill it with segments, or add a segment.</span>';
@@ -1469,7 +1587,7 @@ $('libPicked').onclick = () => { libPickedOnly = true; $('libPicked').classList.
 /* ---------- live progress from ComfyUI ---------- */
 const prog = {};   // prompt_id -> { pass, value, max }
 function findResult(pid) { for (const s of P.segments) for (const r of (s.results || [])) if (r.prompt_id === pid) return r; return (P.image_jobs || []).find(j => j.prompt_id === pid) || null; }
-function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
+function redrawClips() { if (currentView === 'library') renderLibrary(); else if (currentView === 'edit') renderEdited(); else if (currentView === 'storyboard') renderSegments(); else if (currentView === 'assets') renderAssets(); else if (currentView === 'assist') renderShots(); }
 
 function onProgress(d) {
   const r = findResult(d.prompt_id); if (!r) return;
