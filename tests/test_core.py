@@ -70,6 +70,12 @@ class ProjectTests(unittest.TestCase):
         app.merge_project(p["id"], {"segments": [dict(SEG, type="singing", end_image="end.png")]})
         self.assertIsNone(app.load_project(p["id"])["segments"][0]["end_image"])
 
+    def test_a_segment_keeps_only_a_video_model_the_app_knows(self):
+        p = app.save_project(self.new())
+        segs = [dict(SEG, id="a", video_model="h3", sound="made"), dict(SEG, id="b", video_model="something else", sound="loud")]
+        out = app.merge_project(p["id"], {"segments": segs})["segments"]
+        self.assertEqual([(s["video_model"], s["sound"]) for s in out], [("h3", "made"), ("", "")])
+
     def test_assets_of_every_kind_are_saved_from_the_browser(self):
         p = self.new()
         app.merge_project(p["id"], {"segments": [], "actors": [{"id": "a", "name": "Misty", "views": []}],
@@ -105,6 +111,49 @@ class GraphTests(unittest.TestCase):
             self.assertTrue(linked(g), workflows.engine(seg))
             self.assertTrue(any("Video" in k or "VHS" in k for k in kinds(g)), kinds(g))
             self.assertIn("SaveImage", kinds(g))                                    # the last frame, for continuing shots
+
+    def test_minimax_h3_is_a_choice_for_story_segments_only(self):
+        h3 = dict(SEG, video_model="h3")
+        self.assertEqual(workflows.engine(h3), "MiniMax H3")
+        self.assertEqual(workflows.engine(dict(h3, video_model="h3_fast", end_image="e.png")), "MiniMax H3 fast to end shot")
+        self.assertEqual(workflows.engine(dict(h3, type="singing")), "singing")              # the mouth still follows the song
+        self.assertNotIn("MiniMaxH3ImageToVideo", kinds(workflows.build(dict(h3, type="singing"), SONG, 1)))
+
+    def test_the_h3_graph_follows_the_template_and_starts_from_the_begin_shot(self):
+        g = workflows.build(dict(SEG, video_model="h3", end_image="e.png"), SONG, 7, width=832, height=480, prefix="storyboard/x/clip")
+        self.assertTrue(linked(g))
+        node = next(n for n in g.values() if n["class_type"] == "MiniMaxH3ImageToVideo")["inputs"]
+        self.assertTrue({"first_frame", "last_frame"} <= set(node))
+        self.assertEqual((node["length"] - 5) % 17, 0)                                       # 6 s is 144 frames, rounded up to 158
+        self.assertGreaterEqual(node["length"], 144)
+        self.assertEqual(next(n for n in g.values() if n["class_type"] == "CLIPLoader")["inputs"]["type"], "minimax")
+        self.assertEqual(next(n for n in g.values() if n["class_type"] == "BasicScheduler")["inputs"]["steps"], 20)
+        self.assertNotIn("LoraLoaderModelOnly", kinds(g))
+        self.assertIn("LoadAudio", kinds(g))                                                 # the song, unless told otherwise
+        self.assertNotIn("VAEDecodeAudio", kinds(g))
+        cut = [n["inputs"]["length"] for n in g.values() if n["class_type"] == "ImageFromBatch" and n["inputs"]["batch_index"] == 0]
+        self.assertIn(144, cut)                                                              # trimmed back to the segment's length
+        fast = workflows.build(dict(SEG, video_model="h3_fast"), SONG, 7)
+        self.assertEqual(next(n for n in fast.values() if n["class_type"] == "BasicScheduler")["inputs"]["steps"], 8)
+        self.assertIn("LoraLoaderModelOnly", kinds(fast))
+
+    def test_h3_keeps_its_own_sound_only_when_asked_and_only_in_one_pass(self):
+        made = workflows.build(dict(SEG, video_model="h3", sound="made"), SONG, 7)
+        self.assertTrue(linked(made))
+        self.assertIn("VAEDecodeAudio", kinds(made))
+        self.assertNotIn("LoadAudio", kinds(made))
+        trim = next(n for n in made.values() if n["class_type"] == "TrimAudioDuration")["inputs"]
+        self.assertAlmostEqual(trim["duration"], 6.0)
+        long = dict(SEG, end=SEG["start"] + 40, video_model="h3", sound="made")
+        g = workflows.build(long, SONG, 7)
+        self.assertTrue(linked(g))
+        self.assertEqual(workflows.plan(long)["passes"], 3)                                  # 960 frames: 362 + 361 + 237
+        lengths = [n["inputs"]["length"] for n in g.values() if n["class_type"] == "MiniMaxH3ImageToVideo"]
+        self.assertEqual(lengths[:2], [362, 362])
+        self.assertGreaterEqual(lengths[0] + sum(l - 1 for l in lengths[1:]), 960)
+        self.assertTrue(all((l - 5) % 17 == 0 for l in lengths))
+        self.assertIn("LoadAudio", kinds(g)); self.assertNotIn("VAEDecodeAudio", kinds(g))   # joined passes carry the song
+        self.assertFalse(workflows.keeps_made_sound(long))
 
     def test_a_segment_needs_a_begin_shot_and_a_positive_length(self):
         for bad in (dict(SEG, begin_image=None), dict(SEG, end=10.0)):

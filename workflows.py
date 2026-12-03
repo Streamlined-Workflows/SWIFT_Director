@@ -3,6 +3,11 @@
 Two engines, both verified on the render server on 2026-11-21:
   story   - Wan 2.1 image-to-video (16 fps), chained from the last frame for long segments
   singing - Wan 2.1 InfiniteTalk (25 fps), audio-driven, chained with motion-frame overlap
+
+A third, chosen per segment, added on 2026-12-02:
+  MiniMax H3 - picture and sound in one pass (24 fps), up to about 15 s a pass. Its text-to-video template ran on the
+               render server that day; the graph here adds a begin shot (and an end shot) to that same wiring, and that
+               image-led form has not been run on the server yet.
 """
 import math
 import re
@@ -26,6 +31,12 @@ MODELS = {
     "flux2_turbo": "Flux2TurboComfyv2.safetensors",
     "flux2_text": "mistral_3_small_flux2_bf16.safetensors",
     "flux2_vae": "flux2-vae.safetensors",
+    # MiniMax H3, an optional engine for Story segments that makes sound with the picture
+    "h3_unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "h3_text": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "h3_video_vae": "minimax_h3_video_vae_fp16.safetensors",
+    "h3_audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+    "h3_turbo": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
 }
 IMAGE_STEPS = 8
 
@@ -36,6 +47,11 @@ SING_PASS = 81           # frames per pass (3.24 s)
 SING_MOTION = 9          # frames of overlap fed back into each extension pass
 STORY_STEPS = 4
 SING_STEPS = 6
+H3_FPS = 24
+H3_PASS = 362            # frames per pass (15 s), the longest the model is described as making
+H3_STEPS = 20            # ComfyUI's template value
+H3_FAST_STEPS = 8        # with the 8-step turbo LoRA
+VIDEO_MODELS = ("", "h3", "h3_fast")     # a Story segment's choice; "" is Wan
 NEGATIVE = "blurry, distorted, low quality, static, watermark, text"
 # How much prompt each kind of model reads. Both count tokens (word pieces), not characters; English runs at about four
 # characters a token, so the character figure is an estimate and the page says so.
@@ -271,10 +287,87 @@ def build_fix(image, mask, prompt, seed=1, width=1248, height=720, prefix="story
     return g.nodes
 
 
+def uses_h3(seg):
+    """Singing always stays on InfiniteTalk: H3 here is not given the song to follow."""
+    return seg.get("type") != "singing" and str(seg.get("video_model") or "").startswith("h3")
+
+
+def h3_snap(frames):
+    """H3 makes 17 frames a block plus 5: round a frame count up to the next length it accepts."""
+    frames = max(5, int(frames))
+    return frames + (5 - frames % 17) % 17
+
+
+def h3_plan(duration):
+    """Return (total_frames, passes) for an H3 segment of `duration` seconds."""
+    total = max(5, int(round(duration * H3_FPS)))
+    if total <= H3_PASS:
+        return total, 1
+    return total, 1 + math.ceil((total - H3_PASS) / (H3_PASS - 1))
+
+
+def keeps_made_sound(seg):
+    """Whether the clip carries the sound H3 made, in place of the song. Only a single pass has one unbroken sound track."""
+    return uses_h3(seg) and seg.get("sound") == "made" and h3_plan(float(seg["end"]) - float(seg["start"]))[1] == 1
+
+
+def build_h3(seg, song, seed, width=832, height=480, prefix="storyboard/clip"):
+    """Story segment on MiniMax H3. The wiring is ComfyUI's video_minimax_h3_t2v template as exported from the render
+    server on 2026-12-02, with the begin shot connected as first_frame and an end shot, when there is one, as last_frame."""
+    duration = float(seg["end"]) - float(seg["start"])
+    total, passes = h3_plan(duration)
+    width, height = max(256, round(width / 32) * 32), max(256, round(height / 32) * 32)
+    fast = seg.get("video_model") == "h3_fast"
+    g = Graph()
+    model = g.out(g.add("UNETLoader", unet_name=MODELS["h3_unet"], weight_dtype="default"))
+    if fast:
+        model = g.out(g.add("LoraLoaderModelOnly", lora_name=MODELS["h3_turbo"], strength_model=1.0, model=model))
+    clip = g.add("CLIPLoader", clip_name=MODELS["h3_text"], type="minimax", device="default")
+    vae = g.add("VAELoader", vae_name=MODELS["h3_video_vae"])
+    sampler = g.add("KSamplerSelect", sampler_name="res_multistep")
+    sigmas = g.add("BasicScheduler", scheduler="simple", steps=H3_FAST_STEPS if fast else H3_STEPS, denoise=1, model=model)
+    fit = lambda link: g.out(g.add("ImageScale", image=link, upscale_method="lanczos", width=width, height=height, crop="center"))
+    start_link = fit(g.out(g.add("LoadImage", image=seg["begin_image"])))
+    end_link = fit(g.out(g.add("LoadImage", image=seg["end_image"]))) if seg.get("end_image") else None
+
+    acc, left, made = None, total, None
+    for i in range(passes):
+        length = h3_snap(min(left if i == 0 else left + 1, H3_PASS))      # a later pass spends its first frame on the join
+        inputs = dict(prompt=seg.get("prompt") or "", width=width, height=height, length=length, clip=g.out(clip), vae=g.out(vae),
+                      first_frame=start_link)
+        if end_link and i == passes - 1:
+            inputs["last_frame"] = end_link
+        i2v = g.add("MiniMaxH3ImageToVideo", **inputs)
+        guider = g.add("BasicGuider", model=model, conditioning=g.out(i2v, 0))
+        noise = g.add("RandomNoise", noise_seed=seed + i)
+        samp = g.add("SamplerCustomAdvanced", noise=g.out(noise), guider=g.out(guider), sampler=g.out(sampler),
+                     sigmas=g.out(sigmas), latent_image=g.out(i2v, 1))
+        dec = g.add("VAEDecode", samples=g.out(samp), vae=g.out(vae))
+        if acc is None:
+            acc, made = g.out(dec), g.out(samp)
+        else:                                            # a later pass opens on the frame the one before it ended on
+            fresh = g.add("ImageFromBatch", image=g.out(dec), batch_index=1, length=length - 1)
+            acc = g.out(g.add("ImageBatch", image1=acc, image2=g.out(fresh)))
+        left -= min(left, length if i == 0 else length - 1)
+        if i < passes - 1:
+            start_link = g.out(g.add("ImageFromBatch", image=g.out(dec), batch_index=length - 1, length=1))
+
+    if keeps_made_sound(seg):
+        audio_vae = g.add("VAELoader", vae_name=MODELS["h3_audio_vae"])
+        heard = g.add("VAEDecodeAudio", samples=made, vae=g.out(audio_vae))
+        audio = g.out(g.add("TrimAudioDuration", audio=g.out(heard), start_index=0.0, duration=total / H3_FPS))
+    else:
+        audio = _segment_audio(g, song, seg["start"], duration)
+    _save(g, acc, total, H3_FPS, audio, prefix)
+    return g.nodes
+
+
 def engine(seg):
     """Which engine renders this segment."""
     if seg.get("type") == "singing":
         return "singing"
+    if uses_h3(seg):
+        return "MiniMax H3" + (" fast" if seg.get("video_model") == "h3_fast" else "") + (" to end shot" if seg.get("end_image") else "")
     return "story to end shot" if seg.get("end_image") else "story"       # singing clips never have an end shot
 
 
@@ -328,6 +421,8 @@ def plan(seg):
     duration = float(seg["end"]) - float(seg["start"])
     if seg.get("type") == "singing":
         return {"passes": singing_plan(duration)[1], "steps": SING_STEPS}
+    if uses_h3(seg):
+        return {"passes": h3_plan(duration)[1], "steps": H3_FAST_STEPS if seg.get("video_model") == "h3_fast" else H3_STEPS}
     if seg.get("end_image"):                      # two 2-step samplers per pass
         return {"passes": story_plan(duration)[1] * 2, "steps": 2}
     return {"passes": story_plan(duration)[1], "steps": STORY_STEPS}
@@ -341,6 +436,8 @@ def build(seg, song, seed, **kw):
     kind = engine(seg)
     if kind == "singing":
         return build_singing(dict(seg, end_image=None), song, seed, **kw)
+    if uses_h3(seg):
+        return build_h3(seg, song, seed, **kw)
     if kind == "story to end shot":
         return build_story_to_end(seg, song, seed, **kw)
     return build_story(seg, song, seed, **kw)

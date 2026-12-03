@@ -46,6 +46,7 @@ WAN22 = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
 KJ = "Kijai/WanVideo_comfy"
 FLUX2 = "Comfy-Org/flux2-dev"
 LTX = "Lightricks/LTX-2.5"
+H3 = "Comfy-Org/MiniMax-H3"
 
 GROUPS = [
     ("story", "Story clips", "Wan 2.1. Used whenever a segment is set to Story, and as the base of every Singing clip."),
@@ -55,6 +56,9 @@ GROUPS = [
     ("assist", "Assisted Storyboard", "The models that listen to the song and do the writing."),
     ("voice", "Speech generation", "The voices for Narrator Studio and Podcast Studio, which are not built yet. Nothing is downloaded until you press Download. "
      "Test voice plays a short line so you can hear each model. One model is loaded at a time, and it is released when you open another tab or after five idle minutes."),
+    ("h3", "MiniMax H3 (internal use only)", "Makes picture and sound together. Used when a Story segment's video model is set to MiniMax H3. "
+     "Its licence does not cover the United States; SWIFT runs it under MiniMax's individual interim permission of 2 December 2026 "
+     "(reference MM-20261202-84721). Nothing made with it is published or shown outside SWIFT until their formal written authorization arrives."),
     ("ltx", "LTX-2.5 (installed for testing)", "Not used by SWIFT Director yet. Listed so it stays current while we evaluate it as the next video engine."),
 ]
 
@@ -133,6 +137,22 @@ CATALOG = [
          licence="MIT (commercial use allowed)", maker="Ant Group",
          use="One model that copies a voice, designs one from a description, and has built-in speakers. Installed to compare by ear with Qwen3-TTS. "
              "Its makers have not tested it on this kind of server, so it may not load."),
+    # ---- MiniMax H3 ----
+    dict(id="h3_model", group="h3", name="MiniMax H3 video and audio model", file="minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+         folder="diffusion_models", repos=[H3], optional=True,
+         use="Makes the clip, picture and sound in one pass, from the begin shot and the video prompt. Up to about 15 seconds a pass."),
+    dict(id="h3_text", group="h3", name="Qwen3-VL 32B text encoder for MiniMax H3", file="qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+         folder="text_encoders", repos=[H3], optional=True,
+         use="Reads the video prompt for MiniMax H3, including the part that describes the sound."),
+    dict(id="h3_video_vae", group="h3", name="MiniMax H3 video VAE", file="minimax_h3_video_vae_fp16.safetensors",
+         folder="vae", repos=[H3], optional=True,
+         use="Turns MiniMax H3's result into video frames, and reads the begin and end shots in."),
+    dict(id="h3_audio_vae", group="h3", name="MiniMax H3 audio VAE", file="minimax_h3_audio_vae_fp32.safetensors",
+         folder="vae", repos=[H3], optional=True,
+         use="Turns MiniMax H3's result into the clip's sound. Only used when a segment keeps the sound H3 makes."),
+    dict(id="h3_turbo", group="h3", name="MiniMax H3 8-step speed-up (LoRA)", file="minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+         folder="loras", repos=[H3], optional=True,
+         use="Lets MiniMax H3 finish in 8 steps where it would take 20. Used when a segment's video model is MiniMax H3 fast."),
     # ---- LTX-2.5 ----
     dict(id="ltx_model", group="ltx", name="LTX-2.5 22B distilled", file="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
          folder="diffusion_models", repos=[LTX], optional=True,

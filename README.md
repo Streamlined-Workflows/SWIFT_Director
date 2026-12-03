@@ -90,6 +90,19 @@ The language model is reached through Ollama on the server (`OLLAMA_URL`, defaul
 | Singing | Wan 2.1 InfiniteTalk, driven by that slice of the song | 25 fps | Chained: each pass continues from the previous frames |
 | Story with an end shot | Wan 2.2 first-and-last-frame video (high-noise and low-noise models, 4-step LoRAs) | 16 fps | Chained: only the final pass is steered to the end shot |
 
+## MiniMax H3 (internal use only)
+
+A Story segment has a **Video model** choice: Wan, MiniMax H3, or MiniMax H3 fast (8 steps). Singing segments always use InfiniteTalk.
+
+- H3 makes picture and sound in one pass, at 24 frames a second, up to about 15 seconds a pass.
+- The begin shot is its first frame. An end shot, when the segment has one, is its last frame.
+- **Keep the sound H3 makes** puts H3's own sound on the clip. Left unticked, the clip carries that part of the song, as Wan clips do. Over 15 seconds the segment renders in joined passes and always carries the song.
+- Write the sound into the video prompt: effects, and any spoken line in quotes.
+- The graph is ComfyUI's `video_minimax_h3_t2v` template as exported from the render server on 2 December 2026, with the begin and end shots connected. The text-to-video form ran there that day. **The form with a begin shot has not been run on the server yet.**
+- The five model files are listed in the AI models panel under MiniMax H3. They were downloaded by hand; nothing fetches them on its own.
+
+**Licence.** MiniMax's community licence does not cover the United States. SWIFT uses H3 under MiniMax's individual interim permission of 2 December 2026 (reference MM-20261202-84721): SWIFT-controlled machines only, authorized company personnel only, no redistributing the weights. Nothing made with H3 is published or shown outside SWIFT until MiniMax's formal written authorization arrives. H3 clips are marked **internal only** wherever they appear.
+
 ## Models it expects in ComfyUI
 
 `diffusion_models/Wan2_1-I2V-14B-480p_fp8_e4m3fn_scaled_KJ.safetensors`, `loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors`, `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors`, `vae/Wan2_1_VAE_bf16.safetensors`, `clip_vision/clip_vision_h.safetensors`, `model_patches/wan2.1_infiniteTalk_single_fp16.safetensors`, `audio_encoders/wav2vec2-chinese-base_fp16.safetensors`.

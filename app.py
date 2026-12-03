@@ -43,7 +43,7 @@ TRASH_DIR = os.path.join(DATA_DIR, "trash")
 LEGACY_FILE = os.path.join(DATA_DIR, "project.json")
 LOCK = threading.RLock()
 
-EDITABLE = ("name", "start", "end", "type", "begin_image", "end_image", "prompt", "runs", "chosen")
+EDITABLE = ("name", "start", "end", "type", "begin_image", "end_image", "prompt", "runs", "chosen", "video_model", "sound")
 PENDING = ("queued", "running")
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 COMFY_PORT = urllib.parse.urlsplit(COMFY).port or 8188
@@ -219,6 +219,8 @@ def merge_project(pid, incoming):
             out["type"] = "singing" if out.get("type") == "singing" else "story"
             if out["type"] == "singing":
                 out["end_image"] = None                 # the lip sync engine only takes a start image
+            out["video_model"] = out.get("video_model") if out.get("video_model") in workflows.VIDEO_MODELS else ""
+            out["sound"] = "made" if out.get("sound") == "made" else ""
             segments.append(out)
         current["segments"] = segments
         for key in ("song", "actors", "audio", "photos", "things"):

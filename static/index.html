@@ -668,7 +668,7 @@ function renderOtherLibrary() {
     p.clips.slice().sort((a, b) => (b.finished || 0) - (a.finished || 0)).forEach(c => {
       const f = c.files[0], url = view(f.filename, f.type, f.subfolder);
       const d = document.createElement('div'); d.className = 'result' + (c.chosen ? ' chosen' : '');
-      d.innerHTML = `<video src="${url}" controls loop preload="metadata"></video><div class="title">${esc(c.segment)}</div><div class="bar"><span>${esc(c.engine)} · ${when(c.finished)}</span><span class="spacer"></span>${c.chosen ? '<span>★ picked</span>' : ''}<a class="btn small" href="${url}" download="${esc(f.filename)}">Download</a></div>`;
+      d.innerHTML = `<video src="${url}" controls loop preload="metadata"></video><div class="title">${esc(c.segment)}</div><div class="bar"><span>${esc(c.engine)}${internalOnly(c.engine)} · ${when(c.finished)}</span><span class="spacer"></span>${c.chosen ? '<span>★ picked</span>' : ''}<a class="btn small" href="${url}" download="${esc(f.filename)}">Download</a></div>`;
       sec.querySelector('.results').appendChild(d);
     });
     wrap.appendChild(sec);
@@ -1224,6 +1224,9 @@ function shotBox(seg, key, label, inherited, firstText) {
   return box;
 }
 
+/* MiniMax H3 is used under an interim permission: its clips say so wherever they are shown. */
+function internalOnly(engine) { return (engine || '').startsWith('MiniMax H3') ? ' · <b class="warn" title="Made with MiniMax H3. Not to be published or shown outside SWIFT until MiniMax\'s written authorization arrives.">internal only</b>' : ''; }
+
 function resultCard(seg, r, inLibrary) {
   const d = document.createElement('div'); d.className = 'result' + (seg.chosen === r.id ? ' chosen' : '');
   const file = (r.files || [])[0], url = file ? view(file.filename, file.type, file.subfolder) : null;
@@ -1233,7 +1236,7 @@ function resultCard(seg, r, inLibrary) {
   else if (r.status === 'waiting') media = `<div class="wait"><div>On hold</div><div class="hint">${esc(r.wait || 'Waiting for the segment before this one.')}</div></div>`;
   else media = `<div class="wait"><div>${r.status === 'running' ? 'Rendering on the server…' : 'Waiting in the queue…'}</div><div class="pbar"><i id="pb-${r.id}"></i></div><div id="pt-${r.id}" class="hint"></div></div>`;
   d.innerHTML = media + (inLibrary ? `<div class="title">${esc(seg.name || 'Segment')}</div>` : '') +
-    `<div class="bar"><span>${esc(r.engine || '')}${inLibrary ? ' · ' + when(r.finished || r.created) : ' · seed ' + r.seed}</span><span class="spacer"></span>` +
+    `<div class="bar"><span>${esc(r.engine || '')}${internalOnly(r.engine)}${inLibrary ? ' · ' + when(r.finished || r.created) : ' · seed ' + r.seed}</span><span class="spacer"></span>` +
     (r.status === 'done' ? `<button class="ghost small pick">${seg.chosen === r.id ? '★ picked' : '☆ pick'}</button>` : '') +
     (inLibrary && url ? `<a class="btn small" href="${url}" download="${esc(file.filename)}">Download</a><button class="ghost small goto">Open segment</button>` : '') +
     `<button class="ghost small del" title="Remove">✕</button></div>`;
@@ -1254,6 +1257,7 @@ function renderSegments() {
   const wrap = $('segments'); wrap.innerHTML = P.segments.length ? '' : '<span class="hint">Choose a song and fill it with segments, or add a segment.</span>';
   P.segments.forEach((seg, i) => {
     const len = seg.end - seg.start, past = !!P.song?.duration && seg.end > P.song.duration + 0.05, begin = beginOf(i);
+    const h3 = seg.type !== 'singing' && (seg.video_model || '').startsWith('h3');
     const el = document.createElement('div'); el.className = 'seg'; el.dataset.id = seg.id;
     el.innerHTML = `
       <div class="seg-head">
@@ -1263,18 +1267,23 @@ function renderSegments() {
         <div><label>Length: <b class="lenval">${len.toFixed(1)} s</b></label><input class="len" type="range" min="5" max="15" step="0.1" value="${len}">
           <div class="times ${past ? 'warn' : 'hint'}">${fmt(seg.start)} → ${fmt(seg.end)}${past ? ' · past the end of the song' : ''}</div></div>
         <div><label>Shot type</label><div class="toggle"><button class="t-story ${seg.type !== 'singing' ? 'on' : ''}">Story</button><button class="t-sing ${seg.type === 'singing' ? 'on' : ''}">Singing</button></div></div>
+        ${seg.type !== 'singing' ? `<div><label>Video model</label><select class="vmodel">
+          <option value="">Wan (picture only)</option><option value="h3"${seg.video_model === 'h3' ? ' selected' : ''}>MiniMax H3 (picture and sound)</option>
+          <option value="h3_fast"${seg.video_model === 'h3_fast' ? ' selected' : ''}>MiniMax H3 fast (8 steps)</option></select></div>` : ''}
         <button class="play">▶ Play</button>
         <button class="ghost delseg" title="Delete segment">✕</button>
       </div>
       <div class="seg-body">
         <div class="b"></div><div class="e"></div>
         <div class="promptcol">
-          <label>Video prompt</label><textarea class="prompt" placeholder="What happens in this shot: action, camera move, mood">${esc(seg.prompt)}</textarea>
+          <label>Video prompt</label><textarea class="prompt" placeholder="${h3 ? 'What happens in this shot: action, camera move, mood. Then the sound: effects, and any line spoken, in quotes' : 'What happens in this shot: action, camera move, mood'}">${esc(seg.prompt)}</textarea>
+          ${h3 ? `<label class="hint" style="display:inline-flex;gap:6px;align-items:center;margin:8px 0 0;cursor:pointer"><input type="checkbox" class="madesound" ${seg.sound === 'made' && len <= 15.05 ? 'checked' : ''} ${len > 15.05 ? 'disabled' : ''}> Keep the sound H3 makes, in place of the song</label>
+          <div class="hint">${len > 15.05 ? 'Over 15 seconds H3 renders in more than one pass, so the clip carries the song.' : 'Unticked, the clip carries this part of the song, as Wan clips do.'} Internal use only: nothing made with MiniMax H3 leaves SWIFT until their written authorization arrives.</div>` : ''}
           <div class="row" style="margin-top:8px">
             <div><label>Runs</label><input class="num runs" type="number" min="1" max="8" value="${seg.runs}"></div>
             <button class="primary go">Render</button>
             <span class="${begin.bad ? 'warn' : 'hint'}">${seg.type === 'singing' ? 'Singing: the mouth follows this part of the song.'
-              : (seg.end_image ? 'Story: moves from the begin shot to the end shot.' : 'Story: animates the begin shot.')} ${esc(begin.note || '')}</span>
+              : (seg.end_image ? 'Story: moves from the begin shot to the end shot.' : 'Story: animates the begin shot.')}${h3 ? ' Rendered by MiniMax H3.' : ''} ${esc(begin.note || '')}</span>
           </div>
         </div>
       </div>
@@ -1287,6 +1296,9 @@ function renderSegments() {
     lenEl.oninput = () => { seg.end = seg.start + (+lenEl.value); retime(); el.querySelector('.lenval').textContent = (+lenEl.value).toFixed(1) + ' s'; refreshTimes(); drawWave(); dirty(); };
     lenEl.onchange = () => renderSegments();
     if (startEl) startEl.oninput = () => { const keep = seg.end - seg.start; seg.start = Math.max(0, +startEl.value || 0); seg.end = seg.start + keep; retime(); refreshTimes(); drawWave(); dirty(); };
+    const vm = el.querySelector('.vmodel'), ms = el.querySelector('.madesound');
+    if (vm) vm.onchange = () => { seg.video_model = vm.value; renderSegments(); dirty(); };
+    if (ms) ms.onchange = () => { seg.sound = ms.checked ? 'made' : ''; dirty(); };
     el.querySelector('.t-story').onclick = () => { seg.type = 'story'; renderSegments(); dirty(); };
     el.querySelector('.t-sing').onclick = () => { seg.type = 'singing'; seg.end_image = null; renderSegments(); dirty(); };
     el.querySelector('.play').onclick = () => { if (!P.song) return toast('Choose a song first.'); const a = $('audio'); a.currentTime = seg.start; stopAt = seg.end; a.play(); };
