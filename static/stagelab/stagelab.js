@@ -154,7 +154,7 @@
   async function setHero(image) {
     SL.hero = image; SL.heroImg = null; remember(); render();
     try { SL.heroImg = await pixels(view(image)); } catch (e) { toast(e.message); }
-    drawControl();
+    drawControl(); render();
   }
   function drawControl() {
     const c = $s('#slControl'), x = c.getContext('2d');
@@ -171,7 +171,7 @@
   async function setPano(image) {
     SL.pano = image; SL.panoData = null; remember(); render();
     try { SL.panoData = await pixels(view(image)); } catch (e) { toast(e.message); }
-    drawLook();
+    drawLook(); render();                       // the camera buttons wait for the panorama's pixels
   }
   let lookFrame = 0;
   function drawLook() {
